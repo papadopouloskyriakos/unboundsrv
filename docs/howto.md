@@ -509,7 +509,9 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   480 MB/s write.
 - **Bluetooth uses the chip's default address**, so two of these phones in one place would
   clash. Only scanning was tested, no pairing or audio.
-- **CPU idle states are off**, so idle power is higher than it could be.
+- **CPU idle states are off**, so idle power is higher than it could be: the cores only pause,
+  never power down, and the timer tick runs on every core. At idle the chip sensors read
+  about 46-54 C and the phone feels warm; that is expected, not a fault.
 - **The maximum CPU frequencies are capped** at 2.08 GHz (big and mid cores); the vendor kernel
   only goes higher with a current monitor this port does not have.
 - **Soak test without cooling:** 30 minutes at full load held 89 C average, 92 C peak, throttled
