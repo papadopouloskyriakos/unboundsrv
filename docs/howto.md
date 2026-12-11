@@ -189,6 +189,12 @@ Bluetooth uses `bcm4389C1_semco.hcd` from the same directory. Samsung's file sta
 `brcm/BCM.samsung,p3s.hcd`, because the driver asks for it 0.6 s into boot. Without the file
 everything except Bluetooth works.
 
+### UWB firmware (optional)
+
+The UWB chip (NXP SR100T) needs Samsung's firmware at every power-up. From the same mounted
+`vendor.img`, copy `firmware/uwb/libsr100t_prod_fw.bin` and `etc/libuwb-nxp.conf` to
+`~/unbound/firmware/stock/uwb-fw/`. Skip this and everything else still works.
+
 ## 4. Build the kernel and the boot image
 
 The kernel is the mainline port by omnipha, pinned to the commit this guide was tested with, plus
@@ -363,6 +369,19 @@ sudo p3s-charge-limit status
 | `p3s_poweroff` module | Makes power-off stay off (see Known problems for why it is needed) | `/etc/modprobe.d/p3s-poweroff.conf` |
 | `p3s-status-screen` | Status page on the display, screen off after 5 min, button handling | `/etc/default/p3s-status-screen` |
 | `p3s-soak [minutes]` | Load test: all cores plus disk writes, logs temperatures | |
+
+### UWB ranging
+
+`sudo p3s-uwb info` loads the firmware into the UWB chip (about 30 s), replays the phone's own
+configuration and calibration and prints what the chip reports. `sudo p3s-uwb range` runs a
+FiRa two-way ranging session (DS-TWR, static STS, channel 9) and prints one line per round.
+There is no kernel driver: the tool drives the chip over a bit-banged SPI bus and three GPIO
+lines, which is why the firmware load is slow.
+
+Tested so far: firmware download, configuration, and a session that transmits and reports
+"no reply heard" with no partner in range. **Not tested: an actual distance to a second
+device.** The partner must run the same FiRa settings (see `p3s-uwb range --help`).
+UWB is a radio; check what your country allows before changing the channel.
 
 ### Buttons
 

@@ -29,6 +29,7 @@ instead of buying new hardware.
 | Network | Wi-Fi (BCM4389), USB3 host, about 940 Mbit/s wired through a dock |
 | Bluetooth | BCM4389 over UART, BlueZ; classic and LE scan tested |
 | Storage | UFS 3.1 at HS-Gear 3: about 740 MB/s read, 480 MB/s write, 130,000 random 4k reads per second |
+| UWB | NXP SR100T: firmware loads, ranging session runs (`p3s-uwb`); no distance measured against a second device yet |
 | Clock | the power chip's real-time clock sets the time at boot, before any network |
 | Thermal | 7 sensors, throttling from 70 C |
 | Battery | held between 75 and 80 % |

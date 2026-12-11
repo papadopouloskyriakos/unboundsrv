@@ -34,7 +34,7 @@ mmdebstrap --arch=arm64 --variant=minbase --components=main,universe \
   --include=systemd-sysv,systemd-resolved,systemd-timesyncd,udev,dbus,kmod,openssh-server,sudo,\
 network-manager,wpasupplicant,iw,wireless-regdb,iproute2,iputils-ping,netbase,ca-certificates,\
 e2fsprogs,util-linux,procps,less,nano,vim-tiny,curl,htop,usbutils,pciutils,ethtool,lsb-release,\
-locales,tzdata,apt-utils,unattended-upgrades,busybox-static,python3,bluez,\
+locales,tzdata,apt-utils,unattended-upgrades,busybox-static,python3,python3-libgpiod,bluez,\
 docker.io,iptables,nftables,apparmor,wireguard-tools,systemd-zram-generator,uhubctl \
   "$SUITE" "$R" \
   "deb $MIRROR $SUITE main universe" \
@@ -181,6 +181,7 @@ cp -r --no-preserve=mode,ownership "$PHONE_FILES/rootfs/etc/." "$R/etc/"
 install -m755 "$PHONE_FILES/p3s-watchdog" "$PHONE_FILES/p3s-wg-setup" "$PHONE_FILES/p3s-gadget-start" \
   "$PHONE_FILES/p3s-status-screen" "$R/usr/sbin/"
 install -D -m755 "$PHONE_FILES/p3s-nettest" "$R/usr/local/bin/p3s-nettest"
+install -D -m755 "$PHONE_FILES/p3s-uwb" "$R/usr/sbin/p3s-uwb"
 
 echo "== firmware: Wi-Fi (BCM4389 C1 pair from the stock firmware) and the RTL8153 dock Ethernet"
 FW="${WIFI_FW:-$BASE/firmware/stock/wifi-fw}"
@@ -198,6 +199,12 @@ if [ -s "$FW/bcm4389C1_semco.hcd" ]; then
     cp "$FW/bcm4389C1_semco.hcd" "$R/usr/lib/firmware/brcm/BCM.samsung,p3s.hcd"
   fi
 fi
+# UWB (optional): Samsung's firmware and configuration for the SR100T, if they were extracted
+UWBFW="${UWB_FW:-$BASE/firmware/stock/uwb-fw}"
+if [ -s "$UWBFW/libsr100t_prod_fw.bin" ] && [ -s "$UWBFW/libuwb-nxp.conf" ]; then
+  install -D -m644 "$UWBFW/libsr100t_prod_fw.bin" "$R/usr/lib/firmware/uwb/libsr100t_prod_fw.bin"
+  install -m644 "$UWBFW/libuwb-nxp.conf" "$R/usr/lib/firmware/uwb/libuwb-nxp.conf"
+else echo "note: $UWBFW has no UWB firmware; p3s-uwb will not work until it is added" >&2; fi
 mkdir -p "$R/usr/lib/firmware/rtl_nic"
 if [ -s /lib/firmware/rtl_nic/rtl8153a-4.fw.zst ]; then
   zstd -dqf /lib/firmware/rtl_nic/rtl8153a-4.fw.zst -o "$R/usr/lib/firmware/rtl_nic/rtl8153a-4.fw"

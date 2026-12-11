@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""UWB chip (NXP SR100T) of the Galaxy S21 Ultra from plain Linux, without Android.
+
+  p3s-uwb info                 load the firmware, print what the chip reports, power it down
+  p3s-uwb range [options]      run a FiRa two-way ranging session and print distances
+
+There is no kernel driver for the chip. This tool talks to it over the bit-banged SPI bus
+from patches/0004 (spi-gpio + spidev) and three GPIO lines (chip enable, read handshake,
+interrupt). The firmware download follows NXP's Apache-2.0 sr1xx-fwd.c; the commands are
+FiRa UCI. Firmware and configuration are Samsung's own files from the phone's vendor image:
+  /lib/firmware/uwb/libsr100t_prod_fw.bin
+  /lib/firmware/uwb/libuwb-nxp.conf
+Needs root and the package python3-libgpiod.
+
+UWB is a radio: the default is channel 9 (7.99 GHz). Check what your country allows before
+you change it; nothing here enforces national limits.
+"""
+import argparse, glob, os, re, struct, subprocess, sys, time
+
+import gpiod
+from gpiod.line import Bias, Direction, Value
+
+FW_DIR = "/lib/firmware/uwb"
+H, L = Value.ACTIVE, Value.INACTIVE
+RETRY = bytes([0x60, 0x07, 0x00, 0x01, 0x0a])
+
+
+def gpiochip(label):
+    for path in sorted(glob.glob("/dev/gpiochip*")):
+        with gpiod.Chip(path) as c:
+            if c.get_info().label == label:
+                return path
+    sys.exit("p3s-uwb: no GPIO bank labelled %s" % label)
+
+
+class Chip:
+    def __init__(self, verbose=False):
+        self.verbose = verbose
+        self.ntf = []
+        if not os.path.exists("/dev/spidev0.0"):
+            subprocess.run(["modprobe", "-a", "spi-gpio", "spidev"], check=True)
+            time.sleep(0.3)
+            dev = "/sys/bus/spi/devices/spi0.0"
+            if not os.path.exists(dev):
+                sys.exit("p3s-uwb: %s missing; the kernel lacks the spi-uwb node (patches/0004)" % dev)
+            open(dev + "/driver_override", "w").write("spidev")
+            open("/sys/bus/spi/drivers/spidev/bind", "w").write("spi0.0")
+            time.sleep(0.2)
+        self.spi = os.open("/dev/spidev0.0", os.O_RDWR)
+        out = gpiod.LineSettings(direction=Direction.OUTPUT, output_value=L)
+        self.ce = gpiod.request_lines(gpiochip("gpp13"), consumer="uwb-ce", config={2: out})
+        self.ri = gpiod.request_lines(gpiochip("gpb4"), consumer="uwb-ri", config={3: out})
+        self.irq = gpiod.request_lines(gpiochip("gpa2"), consumer="uwb-irq", config={
+            2: gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_DOWN)})
+
+    def log(self, *a):
+        if self.verbose:
+            print(*a, file=sys.stderr)
+
+    def wait_irq(self, level, timeout):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if (self.irq.get_value(2) == H) == level:
+                return True
+        return False
+
+    def power(self, on):
+        self.ce.set_value(2, H if on else L)
+        time.sleep(0.02)
+
+    # ---- boot ROM protocol (HBCI) ----
+    def _get(self, n):
+        if not self.wait_irq(True, 0.5):
+            raise RuntimeError("boot ROM does not answer (no interrupt)")
+        return os.read(self.spi, n)
+
+    def _ack(self, what):
+        h = self._get(4)
+        if h[0] != 0x04 or h[1] != 0x01:
+            raise RuntimeError("boot ROM refused %s: %s" % (what, h.hex()))
+
+    def _query(self, ins):
+        os.write(self.spi, bytes([0x01, ins, 0, 0]))
+        h = self._get(4)
+        os.write(self.spi, bytes([0x04, 0x01, 0, 0]))
+        return self._get(h[2] | ((h[3] & 0x0f) << 8))
+
+    def _put(self, cls, ins, data):
+        pos = 0
+        while True:
+            left = len(data) - pos
+            n, length = (2048, 0x8000) if left > 2048 else (left, left + (1 if left else 0))
+            hdr = bytes([cls, ins, length & 0xff, length >> 8])
+            os.write(self.spi, hdr)
+            self._ack("header")
+            if n:
+                seg = data[pos:pos + n]
+                os.write(self.spi, seg + bytes([(-sum(hdr + seg)) & 0xff]))
+                self._ack("segment at %d" % pos)
+                pos += n
+            if pos >= len(data):
+                return
+
+    def boot(self, image, variant):
+        self.power(False)
+        time.sleep(0.05)
+        self.power(True)
+        lifecycle = self._query(0x36)[39]
+        chip_id = self._query(0x31)[8]
+        os.write(self.spi, bytes([0x01, 0x21, 0, 0]))
+        h = self._get(4)
+        if h[:2] != bytes([0x02, 0x21]):
+            raise RuntimeError("boot ROM not ready: " + h.hex())
+        self._put(0x03, 0x24, b"")
+        os.write(self.spi, bytes([0x01, 0x21, 0, 0]))
+        h = self._get(4)
+        if h[:2] != bytes([0x02, 0x24]):
+            raise RuntimeError("boot ROM did not enter image mode: " + h.hex())
+        t = time.monotonic()
+        self._put(0x53, 0x01, image)
+        time.sleep(0.1)
+        os.write(self.spi, bytes([0x51, 0x01, 0, 0]))
+        st = self._get(4)
+        if st[:2] != bytes([0x52, 0x01]):
+            raise RuntimeError("firmware image rejected, status " + st.hex())
+        self.log("firmware accepted after %.0f s (chip id 0x%02x, lifecycle 0x%02x)"
+                 % (time.monotonic() - t, chip_id, lifecycle))
+        p = self.read(2.0)
+        if not p or p[:2] != bytes([0x60, 0x01]):
+            raise RuntimeError("no status notification after the download")
+        self.cmd(bytes([0x2e, 0x00, 0x00, 0x02]) + bytes(variant))
+        if not self.wait_ntf(0x60, 0x01, 2.0, lambda q: q[4] == 0x01):
+            raise RuntimeError("chip did not report ready after the board variant")
+        return chip_id, lifecycle
+
+    # ---- UCI ----
+    def read(self, timeout):
+        if not self.wait_irq(True, timeout):
+            return None
+        self.ri.set_value(3, H)
+        time.sleep(0.001)
+        if not self.wait_irq(True, 0.5):
+            self.ri.set_value(3, L)
+            raise RuntimeError("read handshake failed")
+        h = os.read(self.spi, 4)
+        n = (h[2] | (h[3] << 8)) if ((h[0] & 0xe0) == 0 or (h[1] & 0x80)) else h[3]
+        body = os.read(self.spi, n) if n else b""
+        self.wait_irq(False, 0.05)
+        self.ri.set_value(3, L)
+        self.log("<", (h + body).hex())
+        return h + body
+
+    def cmd(self, c, timeout=1.0):
+        """Send a command and return its response. The chip sleeps when idle: the first
+        command after a pause is dropped or answered with a retry request, so resend."""
+        want = bytes([0x40 | (c[0] & 0x0f), c[1]])
+        for attempt in range(8):
+            while self.irq.get_value(2) == H:
+                p = self.read(0.1)
+                if p:
+                    self.ntf.append(p)
+            self.log(">", c.hex())
+            os.write(self.spi, c[:4])
+            if len(c) > 4:
+                os.write(self.spi, c[4:])
+            end = time.monotonic() + (0.05 if attempt < 6 else timeout)
+            while time.monotonic() < end:
+                p = self.read(max(0.0, end - time.monotonic()))
+                if p is None:
+                    break
+                if p[:2] == want:
+                    return p
+                if p == RETRY:
+                    break
+                self.ntf.append(p)
+                end = time.monotonic() + timeout
+        raise RuntimeError("no response to " + c[:4].hex())
+
+    def wait_ntf(self, b0, b1, timeout, cond=lambda p: True):
+        end = time.monotonic() + timeout
+        while True:
+            for i, p in enumerate(self.ntf):
+                if p[0] == b0 and p[1] == b1 and cond(p):
+                    return self.ntf.pop(i)
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            p = self.read(left)
+            if p:
+                self.ntf.append(p)
+
+
+def load_conf(path):
+    """Samsung's libuwb-nxp.conf: NAME=0x12 and NAME={AA, BB, ...} entries."""
+    text = "\n".join(l for l in open(path).read().splitlines() if not l.lstrip().startswith("#"))
+    conf = {}
+    for name, body in re.findall(r"(\w+)=\{([^}]*)\}", text):
+        conf[name] = bytes(int(x, 16) for x in re.findall(r"\b[0-9A-Fa-f][0-9A-Fa-f]\b", body))
+    for name, val in re.findall(r"(\w+)=0x([0-9A-Fa-f]+)", text):
+        conf[name] = int(val, 16)
+    return conf
+
+
+def start(args):
+    conf = load_conf(os.path.join(FW_DIR, "libuwb-nxp.conf"))
+    image = open(os.path.join(FW_DIR, "libsr100t_prod_fw.bin"), "rb").read()
+    chip = Chip(args.verbose)
+    print("loading firmware (about 30 s over the bit-banged bus)...", file=sys.stderr)
+    chip.boot(image, [conf["UWB_BOARD_VARIANT_CONFIG"], conf["UWB_BOARD_VARIANT_VERSION"]])
+    return chip, conf
+
+
+def status(p):
+    return p[4] if len(p) > 4 else 0xff
+
+
+def configure(chip, conf):
+    """Replay the phone's own device configuration and calibration blocks."""
+    done = []
+    body = conf.get("UWB_CORE_EXT_DEVICE_DEFAULT_CONFIG")
+    if body:
+        done.append(("device default config", status(chip.cmd(bytes([0x20, 0x04, 0x00, len(body)]) + body))))
+    for name in ["NXP_UWB_XTAL_38MHZ_CONFIG"] + ["NXP_CORE_CONF_BLK_%d" % i for i in range(1, 11)]:
+        if conf.get(name):
+            done.append((name, status(chip.cmd(conf[name]))))
+    return done
+
+
+def cmd_info(args):
+    chip, conf = start(args)
+    try:
+        p = chip.cmd(bytes([0x20, 0x02, 0x00, 0x00]))
+        if status(p):
+            sys.exit("device info failed, status 0x%02x" % status(p))
+        v = p[5:13]
+        print("UCI %d.%d  MAC %d.%d  PHY %d.%d  test %d.%d" % (v[0], v[1] >> 4, v[2], v[3] >> 4, v[4], v[5] >> 4, v[6], v[7] >> 4))
+        vendor = p[14:14 + p[13]]
+        name = re.search(rb"[A-Za-z0-9_]{6,}", vendor)
+        print("firmware:", name.group().decode() if name else "?", "(%d bytes of vendor data)" % len(vendor))
+        for what, st in configure(chip, conf):
+            print("%-34s %s" % (what, "ok" if st == 0 else "status 0x%02x" % st))
+        p = chip.cmd(bytes([0x20, 0x03, 0x00, 0x00]))
+        print("capabilities: status 0x%02x, %d entries" % (status(p), p[5] if len(p) > 5 else 0))
+    finally:
+        chip.power(False)
+
+
+def tlv(tag, value, size=1):
+    v = value if isinstance(value, (bytes, bytearray)) else int(value).to_bytes(size, "little")
+    return bytes([tag, len(v)]) + bytes(v)
+
+
+def cmd_range(args):
+    chip, conf = start(args)
+    initiator = args.role == "initiator"
+    try:
+        for what, st in configure(chip, conf):
+            if st:
+                print("warning: %s: status 0x%02x" % (what, st), file=sys.stderr)
+        sid = struct.pack("<I", args.session)
+        p = chip.cmd(bytes([0x21, 0x00, 0x00, 0x05]) + sid + b"\x00")
+        if status(p):
+            sys.exit("session init failed, status 0x%02x" % status(p))
+        token = p[5:9] if len(p) >= 9 else sid        # UCI 2.0 answers with a session handle
+        chip.wait_ntf(0x61, 0x02, 1.0)
+        cfg = [
+            tlv(0x00, 1 if initiator else 0),          # device type: controller / controlee
+            tlv(0x11, 1 if initiator else 0),          # device role: initiator / responder
+            tlv(0x01, 2),                              # DS-TWR, deferred
+            tlv(0x02, 0),                              # static STS
+            tlv(0x03, 0),                              # one to one
+            tlv(0x04, args.channel),
+            tlv(0x05, 1),
+            tlv(0x06, args.mac, 2),
+            tlv(0x07, args.peer, 2),
+            tlv(0x08, 2400, 2),                        # slot, RSTU
+            tlv(0x09, args.interval, 4),               # ranging interval, ms
+            tlv(0x0b, 0), tlv(0x0c, 3), tlv(0x0d, 1), tlv(0x0e, 1),
+            tlv(0x12, 3),                              # SP3 frames
+            tlv(0x14, args.preamble), tlv(0x15, 2), tlv(0x16, 0), tlv(0x17, 1),
+            tlv(0x1a, 1), tlv(0x1b, 25), tlv(0x1f, 0), tlv(0x22, 1),
+            tlv(0x26, 0),                              # short addresses
+            tlv(0x27, bytes.fromhex(args.vendor_id)),
+            tlv(0x28, bytes.fromhex(args.sts_iv)),
+            tlv(0x29, 1), tlv(0x2c, 0), tlv(0x2e, 1),
+        ]
+        body = token + bytes([len(cfg)]) + b"".join(cfg)
+        p = chip.cmd(bytes([0x21, 0x03, 0x00, len(body)]) + body)
+        if status(p):
+            bad = ", ".join("0x%02x:0x%02x" % (p[6 + 2 * i], p[7 + 2 * i]) for i in range(p[5])) if len(p) > 5 else ""
+            sys.exit("app config refused, status 0x%02x (tag:status %s)" % (status(p), bad))
+        n = chip.wait_ntf(0x61, 0x02, 1.0, lambda q: q[8] == 0x03)
+        print("session %s" % ("idle, starting" if n else "did not report idle"), file=sys.stderr)
+        p = chip.cmd(bytes([0x22, 0x00, 0x00, 0x04]) + token)
+        if status(p):
+            sys.exit("range start refused, status 0x%02x" % status(p))
+        end = time.monotonic() + args.seconds
+        rounds = good = 0
+        while time.monotonic() < end:
+            p = chip.wait_ntf(0x62, 0x00, 1.0)
+            if not p:
+                s = chip.wait_ntf(0x61, 0x02, 0)
+                if s:
+                    print("session state 0x%02x, reason 0x%02x" % (s[8], s[9]))
+                continue
+            d = p[4:]
+            rounds += 1
+            for i in range(d[24] if len(d) > 24 else 0):
+                m = d[25 + 31 * i:25 + 31 * (i + 1)]
+                if len(m) < 20:
+                    break
+                mac, st, nlos, dist = struct.unpack_from("<HBBH", m)
+                if st == 0:
+                    good += 1
+                    print("peer 0x%04x  %4d cm  %s  rssi -%.1f dBm" % (mac, dist, "NLOS" if nlos else "LOS ", m[19] / 2))
+                else:
+                    why = {0x20: "transmit failed", 0x21: "no reply heard"}.get(st, "status 0x%02x" % st)
+                    print("peer 0x%04x  no measurement (%s)" % (mac, why))
+        chip.cmd(bytes([0x22, 0x01, 0x00, 0x04]) + token)
+        chip.wait_ntf(0x61, 0x02, 1.0, lambda q: q[8] == 0x03)   # back to idle before closing
+        chip.cmd(bytes([0x21, 0x01, 0x00, 0x04]) + token)
+        print("%d rounds, %d with a distance" % (rounds, good), file=sys.stderr)
+    finally:
+        chip.power(False)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("-v", "--verbose", action="store_true", help="print every packet")
+    sub = ap.add_subparsers(dest="command", required=True)
+    sub.add_parser("info")
+    r = sub.add_parser("range")
+    r.add_argument("--role", choices=["initiator", "responder"], default="initiator")
+    r.add_argument("--channel", type=int, default=9, choices=[5, 9])
+    r.add_argument("--mac", type=lambda x: int(x, 0), default=0x0000, help="this device, short address")
+    r.add_argument("--peer", type=lambda x: int(x, 0), default=0x0001, help="the other device")
+    r.add_argument("--session", type=int, default=42)
+    r.add_argument("--interval", type=int, default=200, help="ms between ranging rounds")
+    r.add_argument("--preamble", type=int, default=10, help="preamble code index")
+    r.add_argument("--vendor-id", default="0807", help="hex, as sent")
+    r.add_argument("--sts-iv", default="060504030201", help="hex, as sent")
+    r.add_argument("--seconds", type=int, default=20)
+    args = ap.parse_args()
+    if os.geteuid() != 0:
+        sys.exit("p3s-uwb: run as root")
+    {"info": cmd_info, "range": cmd_range}[args.command](args)
+
+
+if __name__ == "__main__":
+    main()
