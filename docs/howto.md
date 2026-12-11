@@ -65,11 +65,13 @@ in this guide works, and the server does not need the screen afterwards. A worn 
 too; the charge limit keeps it useful as a short backup supply.
 
 A **dead screen** is a gamble. The screen is needed twice, both times in Android: to switch on
-OEM unlocking, and after the unlock wipe to finish setup and go online once. Under Android this
-phone supports a monitor over USB-C (it is what DeX uses) and a USB mouse and keyboard, so a
-dock with HDMI may get you through. This was **not tested here**, and it is not known whether
-the monitor output works during the first-time setup wizard. The unlock itself in download mode
-uses only the volume keys.
+OEM unlocking, and after the unlock wipe to finish setup and go online once. Samsung itself
+[documents](https://www.samsung.com/us/support/answer/ANS10002919/) using a USB-C hub with
+HDMI, a mouse and a keyboard to operate a phone whose screen does not respond (Android 12 or
+later), so the first of the two is covered on a phone that is already set up. For the second,
+the first-time setup wizard right after the wipe, no report either way was found, and it was
+**not tested here**. Download mode and recovery do not appear on an external monitor, but the
+unlock in download mode uses only the volume keys.
 
 A **bare mainboard** is not a starting point: the USB-C port, the buttons and the antennas are
 separate parts, the board expects a battery, and none of it was tried.
