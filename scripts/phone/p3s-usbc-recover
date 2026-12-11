@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""p3s-usbc-recover: undo the USB-C state the bootloader leaves after a charger-triggered start.
+
+When a powered-off phone is started by its charger or dock, the bootloader leaves the USB-C
+controller (MAX77705) reporting "nothing attached" although power is on the port. The kernel
+then sees no dock (no USB devices, no Ethernet) and charges at 500 mA until the cable is
+replugged. This runs once at boot: if it finds that state it resets the controller (the
+command Samsung's kernel sends at shutdown), waits for the attach and puts the charger
+limits back. In every other case it does nothing.
+"""
+import fcntl, glob, os, sys, time
+
+I2C_SLAVE_FORCE = 0x0706
+REG_BC_STATUS, REG_CC_STATUS0, REG_RESET = 0x08, 0x0A, 0x80
+VBUS_DET, CC_STAT_MASK = 0x80, 0x07
+OPCODE_SRCCAP = 0x30
+CHARGE_CURRENT_UA = 1500000          # what a normal boot sets
+fd = os.open("/dev/i2c-1", os.O_RDWR)
+fcntl.ioctl(fd, I2C_SLAVE_FORCE, 0x25)
+
+
+def rd(reg, n=1):
+    os.write(fd, bytes([reg]))
+    return os.read(fd, n)
+
+
+def stale():
+    return bool(rd(REG_BC_STATUS)[0] & VBUS_DET) and not rd(REG_CC_STATUS0)[0] & CC_STAT_MASK
+
+
+def five_volt_current_ua():
+    """Current of the charger's 5 V offer (PD source capabilities), or None."""
+    os.write(fd, bytes([0x21, OPCODE_SRCCAP]))
+    os.write(fd, bytes([0x41, 0x00]))
+    time.sleep(0.3)
+    raw = rd(0x51, 30)
+    for i in range(2, 26, 4):
+        pdo = int.from_bytes(raw[i:i + 4], "little")
+        if pdo and pdo >> 30 == 0 and (pdo >> 10) & 0x3FF == 100:      # fixed supply, 5 V
+            return (pdo & 0x3FF) * 10000
+    return None
+
+
+def unlock_charger():
+    """The chip reset locks the charger's settings again (CNFG_06 bits 3:2); the kernel only
+    unlocks them when its driver starts, so a write would be silently ignored."""
+    c = os.open("/dev/i2c-1", os.O_RDWR)
+    try:
+        fcntl.ioctl(c, I2C_SLAVE_FORCE, 0x69)
+        os.write(c, bytes([0xBD]))
+        prot = os.read(c, 1)[0]
+        if prot & 0x0C != 0x0C:
+            os.write(c, bytes([0xBD, prot | 0x0C]))
+    finally:
+        os.close(c)
+
+
+def set_charger(name, value):
+    for path in glob.glob("/sys/class/power_supply/*charger*/" + name):
+        try:
+            if int(open(path).read()) < value:
+                open(path, "w").write(str(value))
+        except OSError as e:
+            print("cannot set %s: %s" % (name, e))
+
+
+if not stale():
+    print("USB-C state is fine, nothing to do")
+    sys.exit(0)
+if "--check" in sys.argv:
+    print("stale USB-C state (power on the port, nothing attached)")
+    sys.exit(1)
+print("power on the port but nothing attached: resetting the USB-C controller")
+os.write(fd, bytes([REG_RESET, 0x0F]))
+t0 = time.time()
+attached = False
+while time.time() - t0 < 40 and not attached:
+    time.sleep(0.5)
+    try:
+        attached = bool(rd(REG_CC_STATUS0)[0] & CC_STAT_MASK)
+    except OSError:
+        pass                          # the chip does not answer while it restarts
+if not attached:
+    print("still nothing attached 40 s after the reset; leaving it")
+    sys.exit(0)
+print("attach seen %.1f s after the reset" % (time.time() - t0))
+time.sleep(4)                         # power negotiation
+ua = five_volt_current_ua()
+if ua:
+    ua = max(500000, min(ua, 3000000))
+    unlock_charger()
+    set_charger("input_current_limit", ua)
+    set_charger("constant_charge_current", CHARGE_CURRENT_UA)
+    print("attached again; charger offers %d mA at 5 V, limits restored" % (ua // 1000))
+else:
+    print("attached again; no power-delivery offer, charger limits left alone")

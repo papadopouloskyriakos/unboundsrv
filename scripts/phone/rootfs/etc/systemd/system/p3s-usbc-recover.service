@@ -1,0 +1,11 @@
+[Unit]
+Description=Recover the USB-C port after a charger-triggered start
+After=systemd-modules-load.service
+Before=p3s-charge-limit.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/p3s-usbc-recover
+
+[Install]
+WantedBy=multi-user.target

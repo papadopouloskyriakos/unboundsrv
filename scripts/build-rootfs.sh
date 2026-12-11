@@ -183,6 +183,7 @@ install -m755 "$PHONE_FILES/p3s-watchdog" "$PHONE_FILES/p3s-wg-setup" "$PHONE_FI
 install -D -m755 "$PHONE_FILES/p3s-nettest" "$R/usr/local/bin/p3s-nettest"
 install -D -m755 "$PHONE_FILES/p3s-uwb" "$R/usr/sbin/p3s-uwb"
 install -D -m755 "$PHONE_FILES/p3s-modem" "$R/usr/sbin/p3s-modem"
+install -D -m755 "$PHONE_FILES/p3s-usbc-recover" "$R/usr/sbin/p3s-usbc-recover"
 
 echo "== firmware: Wi-Fi (BCM4389 C1 pair from the stock firmware) and the RTL8153 dock Ethernet"
 FW="${WIFI_FW:-$BASE/firmware/stock/wifi-fw}"
@@ -226,7 +227,7 @@ else
   echo "   no WIFI_CONF given: the image has no Wi-Fi profile (add one with nmcli over USB or Ethernet)"
 fi
 chroot "$R" systemctl enable ssh.service ssh-hostkeys.service p3s-gadget.service p3s-wifi.service grow-rootfs.service \
-  p3s-charge-limit.service p3s-watchdog.service p3s-status-screen.service \
+  p3s-charge-limit.service p3s-watchdog.service p3s-status-screen.service p3s-usbc-recover.service \
   docker.service containerd.service apparmor.service \
   NetworkManager.service systemd-timesyncd.service systemd-resolved.service > /dev/null 2>&1
 chroot "$R" systemctl disable NetworkManager-wait-online.service systemd-networkd-wait-online.service > /dev/null 2>&1 || true

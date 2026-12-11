@@ -459,6 +459,11 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
 - **Not tested:** WireGuard from outside the home
   network, a flat battery followed by power returning, months of uptime.
 
+After such a charger-triggered start the bootloader leaves the USB-C controller reporting
+"nothing attached": no dock devices, no wired network, charging at 500 mA. `p3s-usbc-recover`
+(a boot-time service) detects that, resets the controller and restores the charger limits;
+tested three times by powering off on the dock. Warm reboots are not affected.
+
 ## 10. Credits
 
 - Mainline kernel port and rescue system: [omnipha/linux-samsung-s21-exynos2100](https://github.com/omnipha/linux-samsung-s21-exynos2100)
