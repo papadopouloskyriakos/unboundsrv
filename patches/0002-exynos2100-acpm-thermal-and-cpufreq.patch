@@ -1,0 +1,655 @@
+diff --git a/arch/arm64/boot/dts/exynos/exynos2100.dtsi b/arch/arm64/boot/dts/exynos/exynos2100.dtsi
+index 54c17a403..cda4308fb 100644
+--- a/arch/arm64/boot/dts/exynos/exynos2100.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos2100.dtsi
+@@ -10,6 +10,7 @@
+ #include <dt-bindings/clock/samsung,exynos2100-cmu.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ #include <dt-bindings/soc/samsung,exynos-usi.h>
++#include <dt-bindings/thermal/thermal.h>
+ 
+ / {
+ 	compatible = "samsung,exynos2100";
+@@ -1439,3 +1440,189 @@ dsim0_backlight: backlight@19ec0000 {
+ 		};
+ 	};
+ };
++
++/*
++ * Thermal sensors and CPU cooling. The APM firmware owns the TMU; the
++ * "samsung,exynos2100-acpm-tmu" driver polls it. Sensor indices follow the
++ * vendor device tree: 0 BIG, 1 MID, 2 LITTLE, 3 G3D, 4 ISP, 5 NPU, 6 CP.
++ */
++&acpm_ipc {
++	acpm_tmu: thermal-sensor {
++		compatible = "samsung,exynos2100-acpm-tmu";
++		#thermal-sensor-cells = <1>;
++	};
++};
++
++&cpu0 { #cooling-cells = <2>; };
++&cpu1 { #cooling-cells = <2>; };
++&cpu2 { #cooling-cells = <2>; };
++&cpu3 { #cooling-cells = <2>; };
++&cpu4 { #cooling-cells = <2>; };
++&cpu5 { #cooling-cells = <2>; };
++&cpu6 { #cooling-cells = <2>; };
++&cpu7 { #cooling-cells = <2>; };
++
++/ {
++	thermal-zones {
++		big-thermal {
++			polling-delay-passive = <50>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_tmu 0>;
++
++			trips {
++				big_passive: trip-passive {
++					temperature = <70000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				trip-hot {
++					temperature = <95000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				trip-critical {
++					temperature = <110000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&big_passive>;
++					cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		mid-thermal {
++			polling-delay-passive = <50>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_tmu 1>;
++
++			trips {
++				mid_passive: trip-passive {
++					temperature = <70000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				trip-hot {
++					temperature = <95000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				trip-critical {
++					temperature = <110000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&mid_passive>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		little-thermal {
++			polling-delay-passive = <50>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_tmu 2>;
++
++			trips {
++				little_passive: trip-passive {
++					temperature = <70000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				trip-hot {
++					temperature = <95000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				trip-critical {
++					temperature = <110000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&little_passive>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		/* Monitoring only: these blocks may be unpowered and read oddly. */
++		g3d-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <5000>;
++			thermal-sensors = <&acpm_tmu 3>;
++
++			trips {
++				trip-hot {
++					temperature = <95000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++			};
++		};
++
++		isp-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <5000>;
++			thermal-sensors = <&acpm_tmu 4>;
++
++			trips {
++				trip-hot {
++					temperature = <95000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++			};
++		};
++
++		npu-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <5000>;
++			thermal-sensors = <&acpm_tmu 5>;
++
++			trips {
++				trip-hot {
++					temperature = <95000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++			};
++		};
++
++		cp-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <5000>;
++			thermal-sensors = <&acpm_tmu 6>;
++
++			trips {
++				trip-hot {
++					temperature = <95000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++			};
++		};
++	};
++};
+diff --git a/drivers/cpufreq/Kconfig.arm b/drivers/cpufreq/Kconfig.arm
+index a441668f9..1a2b3cd7e 100644
+--- a/drivers/cpufreq/Kconfig.arm
++++ b/drivers/cpufreq/Kconfig.arm
+@@ -273,3 +273,11 @@ config ARM_PXA2xx_CPUFREQ
+ 	  This add the CPUFreq driver support for Intel PXA2xx SOCs.
+ 
+ 	  If in doubt, say N.
++
++config ARM_EXYNOS2100_ACPM_CPUFREQ
++	tristate "Samsung Exynos 2100 ACPM CPU frequency scaling"
++	depends on ARCH_EXYNOS || COMPILE_TEST
++	depends on EXYNOS_ACPM_PROTOCOL
++	help
++	  CPU frequency scaling for the Exynos 2100, where the APM firmware
++	  sets cluster frequency and voltage on request.
+diff --git a/drivers/cpufreq/Makefile b/drivers/cpufreq/Makefile
+index 6c7a39b7f..cda44414d 100644
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
+@@ -104,3 +104,4 @@ obj-$(CONFIG_LOONGSON3_CPUFREQ)		+= loongson3_cpufreq.o
+ obj-$(CONFIG_SH_CPU_FREQ)		+= sh-cpufreq.o
+ obj-$(CONFIG_SPARC_US2E_CPUFREQ)	+= sparc-us2e-cpufreq.o
+ obj-$(CONFIG_SPARC_US3_CPUFREQ)		+= sparc-us3-cpufreq.o
++obj-$(CONFIG_ARM_EXYNOS2100_ACPM_CPUFREQ)	+= exynos2100-acpm-cpufreq.o
+diff --git a/drivers/cpufreq/exynos2100-acpm-cpufreq.c b/drivers/cpufreq/exynos2100-acpm-cpufreq.c
+new file mode 100644
+index 000000000..4a00a0f3b
+--- /dev/null
++++ b/drivers/cpufreq/exynos2100-acpm-cpufreq.c
+@@ -0,0 +1,232 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * CPU frequency scaling for Samsung Exynos 2100 through the ACPM firmware.
++ *
++ * The APM firmware owns the PLLs and the rails: the kernel asks for a
++ * frequency per cluster and the firmware picks the voltage. Measured on an
++ * SM-G998B, the firmware programs whatever frequency is requested (timing a
++ * fixed loop tracks the request within about 1 % from 400 MHz to 2.2 GHz), so
++ * the tables below are plain 100 MHz steps between the vendor limits. Its
++ * "get frequency" request keeps returning the boot value, so the current
++ * frequency is tracked here instead.
++ */
++
++#include <linux/cpu.h>
++#include <linux/cpufreq.h>
++#include <linux/firmware/samsung/exynos-acpm-protocol.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/units.h>
++
++#define NR_CLUSTERS		3
++#define MAX_FREQS		32
++
++struct e2100_cluster {
++	const char *name;
++	unsigned int first_cpu;
++	unsigned int last_cpu;
++	unsigned int acpm_id;
++	unsigned int khz[MAX_FREQS];
++	unsigned int nr_khz;
++	unsigned int cur_khz;
++	struct cpufreq_frequency_table table[MAX_FREQS + 1];
++};
++
++/*
++ * Vendor limits: 400000-2210000 (little), 533000-2808000 (mid),
++ * 533000-2912000 (prime). Mid and prime are capped at the vendor's
++ * "max-freq-wo-afm" (2080000): above it the vendor kernel relies on an
++ * over-current monitor that mainline does not have.
++ */
++#define MID_KHZ	533000, 600000, 700000, 800000, 900000, 1000000, 1100000, \
++		1200000, 1300000, 1400000, 1500000, 1600000, 1700000, \
++		1800000, 1900000, 2000000, 2080000
++
++static struct e2100_cluster clusters[NR_CLUSTERS] = {
++	{ .name = "cl0", .first_cpu = 0, .last_cpu = 3, .acpm_id = 2,
++	  .khz = { 400000, 500000, 600000, 700000, 800000, 900000, 1000000,
++		   1100000, 1200000, 1300000, 1400000, 1500000, 1600000,
++		   1700000, 1800000, 1900000, 2000000, 2100000, 2210000 },
++	  .nr_khz = 19 },
++	{ .name = "cl1", .first_cpu = 4, .last_cpu = 6, .acpm_id = 3,
++	  .khz = { MID_KHZ }, .nr_khz = 17 },
++	{ .name = "cl2", .first_cpu = 7, .last_cpu = 7, .acpm_id = 4,
++	  .khz = { MID_KHZ }, .nr_khz = 17 },
++};
++
++module_param_array_named(cl0_khz, clusters[0].khz, uint, &clusters[0].nr_khz, 0444);
++module_param_array_named(cl1_khz, clusters[1].khz, uint, &clusters[1].nr_khz, 0444);
++module_param_array_named(cl2_khz, clusters[2].khz, uint, &clusters[2].nr_khz, 0444);
++MODULE_PARM_DESC(cl0_khz, "Little cluster frequencies in kHz, ascending");
++MODULE_PARM_DESC(cl1_khz, "Mid cluster frequencies in kHz, ascending");
++MODULE_PARM_DESC(cl2_khz, "Prime cluster frequencies in kHz, ascending");
++
++/*
++ * The vendor tree's "acpm_dvfs" node names channel 5, but that queue has one
++ * slot and never drains; the clock interface (cal_if) uses channel 0, as on
++ * gs101.
++ */
++static unsigned int dvfs_chan;
++module_param(dvfs_chan, uint, 0444);
++MODULE_PARM_DESC(dvfs_chan, "ACPM channel for DVFS requests (default: 0)");
++
++static struct acpm_handle *acpm;
++
++static struct e2100_cluster *cpu_to_cluster(unsigned int cpu)
++{
++	unsigned int i;
++
++	for (i = 0; i < NR_CLUSTERS; i++)
++		if (cpu >= clusters[i].first_cpu && cpu <= clusters[i].last_cpu)
++			return &clusters[i];
++
++	return NULL;
++}
++
++static unsigned int e2100_cpufreq_get(unsigned int cpu)
++{
++	struct e2100_cluster *cl = cpu_to_cluster(cpu);
++
++	if (!cl)
++		return 0;
++
++	if (cl->cur_khz)
++		return cl->cur_khz;
++
++	return acpm->ops->dvfs.get_rate(acpm, dvfs_chan, cl->acpm_id) /
++	       HZ_PER_KHZ;
++}
++
++static int e2100_cpufreq_target_index(struct cpufreq_policy *policy,
++				      unsigned int index)
++{
++	struct e2100_cluster *cl = policy->driver_data;
++	unsigned int khz = cl->table[index].frequency;
++	int ret;
++
++	ret = acpm->ops->dvfs.set_rate(acpm, dvfs_chan, cl->acpm_id,
++				       (unsigned long)khz * HZ_PER_KHZ);
++	if (!ret)
++		cl->cur_khz = khz;
++
++	return ret;
++}
++
++static int e2100_cpufreq_init(struct cpufreq_policy *policy)
++{
++	struct e2100_cluster *cl = cpu_to_cluster(policy->cpu);
++	unsigned int cpu;
++
++	if (!cl)
++		return -ENODEV;
++
++	for (cpu = cl->first_cpu; cpu <= cl->last_cpu; cpu++)
++		if (cpu_possible(cpu))
++			cpumask_set_cpu(cpu, policy->cpus);
++
++	policy->driver_data = cl;
++	policy->freq_table = cl->table;
++	policy->cpuinfo.transition_latency = 500 * NSEC_PER_USEC;
++
++	return 0;
++}
++
++static struct cpufreq_driver e2100_cpufreq_driver = {
++	.name		= "exynos2100-acpm",
++	.flags		= CPUFREQ_IS_COOLING_DEV |
++			  CPUFREQ_NEED_INITIAL_FREQ_CHECK,
++	.verify		= cpufreq_generic_frequency_table_verify,
++	.target_index	= e2100_cpufreq_target_index,
++	.get		= e2100_cpufreq_get,
++	.init		= e2100_cpufreq_init,
++};
++
++static int e2100_cpufreq_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct device_node *np;
++	unsigned int i, j;
++
++	np = of_find_compatible_node(NULL, NULL, "samsung,exynos2100-acpm-ipc");
++	if (!np)
++		return -ENODEV;
++
++	acpm = devm_acpm_get_by_node(dev, np);
++	of_node_put(np);
++	if (IS_ERR(acpm))
++		return dev_err_probe(dev, PTR_ERR(acpm),
++				     "failed to get ACPM handle\n");
++
++	for (i = 0; i < NR_CLUSTERS; i++) {
++		struct e2100_cluster *cl = &clusters[i];
++
++		if (!cl->nr_khz || cl->nr_khz > MAX_FREQS)
++			return -EINVAL;
++
++		for (j = 0; j < cl->nr_khz; j++) {
++			if (j && cl->khz[j] <= cl->khz[j - 1])
++				return dev_err_probe(dev, -EINVAL,
++						     "%s: table not ascending\n",
++						     cl->name);
++			cl->table[j].driver_data = j;
++			cl->table[j].frequency = cl->khz[j];
++		}
++		cl->table[j].frequency = CPUFREQ_TABLE_END;
++
++		dev_info(dev, "%s: firmware reports %lu kHz, %u steps %u-%u kHz\n",
++			 cl->name,
++			 acpm->ops->dvfs.get_rate(acpm, dvfs_chan,
++						  cl->acpm_id) / HZ_PER_KHZ,
++			 cl->nr_khz, cl->khz[0], cl->khz[cl->nr_khz - 1]);
++	}
++
++	return cpufreq_register_driver(&e2100_cpufreq_driver);
++}
++
++static void e2100_cpufreq_remove(struct platform_device *pdev)
++{
++	cpufreq_unregister_driver(&e2100_cpufreq_driver);
++}
++
++static struct platform_driver e2100_cpufreq_platdrv = {
++	.probe	= e2100_cpufreq_probe,
++	.remove	= e2100_cpufreq_remove,
++	.driver	= {
++		.name = "exynos2100-acpm-cpufreq",
++	},
++};
++
++static struct platform_device *e2100_pdev;
++
++static int __init e2100_cpufreq_module_init(void)
++{
++	int ret;
++
++	if (!of_machine_is_compatible("samsung,exynos2100"))
++		return -ENODEV;
++
++	ret = platform_driver_register(&e2100_cpufreq_platdrv);
++	if (ret)
++		return ret;
++
++	e2100_pdev = platform_device_register_simple("exynos2100-acpm-cpufreq",
++						     PLATFORM_DEVID_NONE, NULL, 0);
++	if (IS_ERR(e2100_pdev)) {
++		platform_driver_unregister(&e2100_cpufreq_platdrv);
++		return PTR_ERR(e2100_pdev);
++	}
++
++	return 0;
++}
++module_init(e2100_cpufreq_module_init);
++
++static void __exit e2100_cpufreq_module_exit(void)
++{
++	platform_device_unregister(e2100_pdev);
++	platform_driver_unregister(&e2100_cpufreq_platdrv);
++}
++module_exit(e2100_cpufreq_module_exit);
++
++MODULE_DESCRIPTION("Samsung Exynos 2100 ACPM CPU frequency driver");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/thermal/samsung/Kconfig b/drivers/thermal/samsung/Kconfig
+index e1e8035d2..a7d1f1532 100644
+--- a/drivers/thermal/samsung/Kconfig
++++ b/drivers/thermal/samsung/Kconfig
+@@ -10,3 +10,12 @@ config EXYNOS_THERMAL
+ 	  the TMU, reports temperature and handles cooling action if defined.
+ 	  This driver uses the Exynos core thermal APIs and TMU configuration
+ 	  data from the supported SoCs.
++
++config EXYNOS_ACPM_THERMAL
++	tristate "Exynos thermal sensors through the ACPM firmware"
++	depends on THERMAL_OF
++	depends on EXYNOS_ACPM_PROTOCOL
++	help
++	  Temperature sensors of Samsung Exynos SoCs whose TMU is owned by
++	  the APM firmware (Exynos 2100). The zones are polled through the
++	  ACPM mailbox protocol.
+diff --git a/drivers/thermal/samsung/Makefile b/drivers/thermal/samsung/Makefile
+index f13940715..b77fd3ca3 100644
+--- a/drivers/thermal/samsung/Makefile
++++ b/drivers/thermal/samsung/Makefile
+@@ -4,3 +4,4 @@
+ #
+ obj-$(CONFIG_EXYNOS_THERMAL)			+= exynos_thermal.o
+ exynos_thermal-y				:= exynos_tmu.o
++obj-$(CONFIG_EXYNOS_ACPM_THERMAL)		+= exynos-acpm-thermal.o
+diff --git a/drivers/thermal/samsung/exynos-acpm-thermal.c b/drivers/thermal/samsung/exynos-acpm-thermal.c
+new file mode 100644
+index 000000000..a4a8c4d28
+--- /dev/null
++++ b/drivers/thermal/samsung/exynos-acpm-thermal.c
+@@ -0,0 +1,158 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Samsung Exynos thermal sensors read through the ACPM firmware.
++ *
++ * The APM firmware owns the TMU hardware; this driver only asks it for the
++ * temperature of each zone. Zones are polled (no interrupts, no thresholds
++ * are programmed), so the firmware's own state is left alone.
++ */
++
++#include <linux/firmware/samsung/exynos-acpm-protocol.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
++#include <linux/thermal.h>
++#include <linux/units.h>
++
++static bool fw_init = true;
++module_param(fw_init, bool, 0444);
++MODULE_PARM_DESC(fw_init, "Send ACPM_TMU_INIT at probe (default: true)");
++
++static bool fw_tz_enable;
++module_param(fw_tz_enable, bool, 0444);
++MODULE_PARM_DESC(fw_tz_enable, "Send ACPM_TMU_CONTROL(enable) per zone (default: false)");
++
++struct acpm_thermal_variant {
++	unsigned int chan_id;
++	unsigned int nr_zones;
++};
++
++struct acpm_thermal;
++
++struct acpm_thermal_zone {
++	struct acpm_thermal *priv;
++	u8 id;
++};
++
++struct acpm_thermal {
++	struct device *dev;
++	struct acpm_handle *handle;
++	unsigned int chan_id;
++	struct acpm_thermal_zone zones[];
++};
++
++static int acpm_thermal_get_temp(struct thermal_zone_device *tzd, int *temp)
++{
++	struct acpm_thermal_zone *zone = thermal_zone_device_priv(tzd);
++	struct acpm_thermal *priv = zone->priv;
++	int ret, celsius;
++
++	ret = priv->handle->ops->tmu.read_temp(priv->handle, priv->chan_id,
++					       zone->id, &celsius);
++	if (ret)
++		return ret;
++
++	*temp = celsius * MILLIDEGREE_PER_DEGREE;
++
++	return 0;
++}
++
++static const struct thermal_zone_device_ops acpm_thermal_ops = {
++	.get_temp = acpm_thermal_get_temp,
++};
++
++static int acpm_thermal_probe(struct platform_device *pdev)
++{
++	const struct acpm_thermal_variant *variant;
++	struct device *dev = &pdev->dev;
++	struct acpm_thermal *priv;
++	unsigned int i, registered = 0;
++	int ret;
++
++	variant = device_get_match_data(dev);
++	if (!variant)
++		return -ENODEV;
++
++	priv = devm_kzalloc(dev, struct_size(priv, zones, variant->nr_zones),
++			    GFP_KERNEL);
++	if (!priv)
++		return -ENOMEM;
++
++	priv->dev = dev;
++	priv->chan_id = variant->chan_id;
++	priv->handle = devm_acpm_get_by_node(dev, dev->parent->of_node);
++	if (IS_ERR(priv->handle))
++		return dev_err_probe(dev, PTR_ERR(priv->handle),
++				     "failed to get ACPM handle\n");
++
++	if (fw_init) {
++		ret = priv->handle->ops->tmu.init(priv->handle, priv->chan_id);
++		if (ret)
++			return dev_err_probe(dev, ret, "ACPM TMU init failed\n");
++	}
++
++	for (i = 0; i < variant->nr_zones; i++) {
++		struct acpm_thermal_zone *zone = &priv->zones[i];
++		struct thermal_zone_device *tzd;
++		int celsius;
++
++		zone->priv = priv;
++		zone->id = i;
++
++		if (fw_tz_enable) {
++			ret = priv->handle->ops->tmu.tz_control(priv->handle,
++								priv->chan_id,
++								i, true);
++			if (ret)
++				dev_warn(dev, "zone %u: enable failed: %d\n", i, ret);
++		}
++
++		ret = priv->handle->ops->tmu.read_temp(priv->handle,
++						       priv->chan_id, i,
++						       &celsius);
++		if (ret) {
++			dev_warn(dev, "zone %u: read failed: %d, skipped\n", i, ret);
++			continue;
++		}
++		dev_info(dev, "zone %u: %d C\n", i, celsius);
++
++		tzd = devm_thermal_of_zone_register(dev, i, zone,
++						    &acpm_thermal_ops);
++		if (IS_ERR(tzd)) {
++			if (PTR_ERR(tzd) == -ENODEV)
++				continue;
++			return dev_err_probe(dev, PTR_ERR(tzd),
++					     "zone %u: register failed\n", i);
++		}
++		registered++;
++	}
++
++	if (!registered)
++		return dev_err_probe(dev, -ENODEV, "no thermal zone registered\n");
++
++	return 0;
++}
++
++static const struct acpm_thermal_variant exynos2100_variant = {
++	.chan_id = 9,
++	.nr_zones = 7,	/* BIG, MID, LITTLE, G3D, ISP, NPU, CP */
++};
++
++static const struct of_device_id acpm_thermal_match[] = {
++	{ .compatible = "samsung,exynos2100-acpm-tmu", .data = &exynos2100_variant },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, acpm_thermal_match);
++
++static struct platform_driver acpm_thermal_driver = {
++	.probe = acpm_thermal_probe,
++	.driver = {
++		.name = "exynos-acpm-thermal",
++		.of_match_table = acpm_thermal_match,
++	},
++};
++module_platform_driver(acpm_thermal_driver);
++
++MODULE_DESCRIPTION("Samsung Exynos ACPM thermal sensor driver");
++MODULE_LICENSE("GPL");

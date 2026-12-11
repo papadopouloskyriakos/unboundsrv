@@ -1,0 +1,13 @@
+# p3s-watchdog settings (seconds, degrees C). Restart the service after editing.
+INTERVAL=30
+# Temperature: the kernel throttles from 70 C and powers off at 110 C by itself. This is the
+# layer above: warn in the journal, and power off cleanly if it stays hot.
+TEMP_WARN=95
+TEMP_OFF=102
+TEMP_OFF_SECONDS=90
+# Network: target to ping (empty = default gateway). After NET_RESTART seconds without a reply
+# restart NetworkManager; after NET_REBOOT seconds reboot, at most once per REBOOT_MIN_GAP.
+NET_TARGET=
+NET_RESTART=300
+NET_REBOOT=1800
+REBOOT_MIN_GAP=21600

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Keep the battery between LOW and HIGH percent on a phone that is always plugged in.
+
+Runs ON THE PHONE as root (p3s-charge-limit.service). The MAX77705 charger has no charge
+threshold, so this moves its float (constant) voltage instead:
+
+  capacity >= HIGH  float voltage -> HOLD_MV (4.15 V, about the resting cell voltage at 80 %). The
+                    system rail follows the float voltage, so the battery feeds the phone until
+                    it has sunk to HOLD_MV; from then on the charger input carries the load and
+                    the battery rests there. A lower HOLD_MV makes the battery cycle between
+                    LOW and HIGH all day (seen: 0.85 A idle discharge at 4.00 V, 0.75 A at 4.10 V,
+                    0.15 A and falling at 4.15 V).
+  capacity >  HIGH + DRAIN_MARGIN
+                    also drop the input current limit to its minimum, so the system draws
+                    from the battery until it is back at HIGH
+  capacity <= LOW   float voltage -> FULL_MV again, charging resumes
+
+The float voltage is written through sysfs when the kernel allows it, otherwise straight to the
+charger register (I2C 1-0069, CNFG_04 bits 5:0, after unlocking it through CNFG_06; the kernel
+driver does not cache it). After a reboot the kernel sets FULL_MV again until this service starts.
+
+  p3s-charge-limit run       service loop
+  p3s-charge-limit status    one line of state
+  p3s-charge-limit full      one-off: allow a full charge (stop the service first)
+"""
+import fcntl, os, sys, time
+
+CONF = "/etc/default/p3s-charge-limit"
+CHG = "/sys/class/power_supply/max77705-charger/"
+BAT = "/sys/class/power_supply/max170xx_battery/"
+I2C_BUS, I2C_ADDR, I2C_SLAVE_FORCE = "/dev/i2c-1", 0x69, 0x0706
+REG_CNFG_04, CV_MASK = 0xBB, 0x3F
+REG_CNFG_06, PROT_UNLOCKED = 0xBD, 0x0C     # write protection for CNFG_04, bits 3:2
+STATE = "/run/p3s-charge-limit.input-limit"
+
+cfg = {"HIGH": 80, "LOW": 75, "DRAIN_MARGIN": 2, "FULL_MV": 4400, "HOLD_MV": 4150,
+       "DRAIN_INPUT_UA": 100000, "INTERVAL": 60}
+
+
+def load_conf():
+    try:
+        for line in open(CONF):
+            line = line.split("#", 1)[0].strip()
+            if "=" in line:
+                k, v = line.split("=", 1)
+                if k.strip() in cfg:
+                    cfg[k.strip()] = int(v)
+    except FileNotFoundError:
+        pass
+    if not (20 <= cfg["LOW"] < cfg["HIGH"] <= 100):
+        sys.exit("p3s-charge-limit: need 20 <= LOW < HIGH <= 100")
+
+
+def rd(path):
+    return open(path).read().strip()
+
+
+def mv_to_code(mv):
+    mv = max(4000, min(4500, mv))
+    return (mv - 4000) // 50 if mv <= 4200 else (mv - 4200) // 10 + 4
+
+
+def code_to_mv(code):
+    return code * 50 + 4000 if code <= 4 else (code - 4) * 10 + 4200
+
+
+def i2c_reg(value=None):
+    fd = os.open(I2C_BUS, os.O_RDWR)
+    try:
+        fcntl.ioctl(fd, I2C_SLAVE_FORCE, I2C_ADDR)
+        os.write(fd, bytes([REG_CNFG_04]))
+        cur = os.read(fd, 1)[0]
+        if value is not None and (cur & CV_MASK) != value:
+            # The kernel unlocks the register once at probe; the chip locks it again by
+            # itself later (seen after a detach and re-attach), and a locked write is ignored.
+            os.write(fd, bytes([REG_CNFG_06]))
+            prot = os.read(fd, 1)[0]
+            if prot & PROT_UNLOCKED != PROT_UNLOCKED:
+                os.write(fd, bytes([REG_CNFG_06, prot | PROT_UNLOCKED]))
+            os.write(fd, bytes([REG_CNFG_04, (cur & ~CV_MASK & 0xFF) | value]))
+            os.write(fd, bytes([REG_CNFG_04]))
+            cur = os.read(fd, 1)[0]
+        return cur & CV_MASK
+    finally:
+        os.close(fd)
+
+
+def float_mv():
+    return int(rd(CHG + "constant_charge_voltage")) // 1000
+
+
+def set_float(mv):
+    if float_mv() == code_to_mv(mv_to_code(mv)):
+        return False
+    try:
+        open(CHG + "constant_charge_voltage", "w").write(str(mv * 1000))
+    except OSError:
+        i2c_reg(mv_to_code(mv))
+    if float_mv() != code_to_mv(mv_to_code(mv)):
+        print("float voltage write did not take: wanted %d mV, reads %d mV" % (mv, float_mv()),
+              file=sys.stderr, flush=True)
+    return True
+
+
+def input_ua():
+    return int(rd(CHG + "input_current_limit"))
+
+
+def set_drain(on):
+    """Drain mode lowers the input current limit; the value found before is put back after."""
+    if on:
+        if not os.path.exists(STATE):
+            open(STATE, "w").write(str(input_ua()))
+            open(CHG + "input_current_limit", "w").write(str(cfg["DRAIN_INPUT_UA"]))
+            return True
+    elif os.path.exists(STATE):
+        want = int(rd(STATE))
+        open(CHG + "input_current_limit", "w").write(str(want))
+        got = input_ua()        # the driver reads back one 25 mA step above what it wrote
+        if got > want:
+            open(CHG + "input_current_limit", "w").write(str(2 * want - got))
+        os.unlink(STATE)
+        return True
+    return False
+
+
+def status():
+    return ("capacity=%s%% status=%s float=%dmV input_limit=%dmA battery=%dmV %+dmA drain=%s"
+            % (rd(BAT + "capacity"), rd(BAT + "status"), float_mv(), input_ua() // 1000,
+               int(rd(BAT + "voltage_now")) // 1000, int(rd(BAT + "current_now")) // 1000,
+               "on" if os.path.exists(STATE) else "off"))
+
+
+def step():
+    cap = int(rd(BAT + "capacity"))
+    changed = False
+    if cap >= cfg["HIGH"]:
+        changed |= set_float(cfg["HOLD_MV"])
+    elif cap <= cfg["LOW"]:
+        changed |= set_float(cfg["FULL_MV"])
+    if cap > cfg["HIGH"] + cfg["DRAIN_MARGIN"]:
+        changed |= set_drain(True)
+    elif cap <= cfg["HIGH"]:
+        changed |= set_drain(False)
+    if changed:
+        print(status(), flush=True)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    load_conf()
+    if cmd == "status":
+        print(status())
+    elif cmd == "full":
+        set_drain(False)
+        set_float(cfg["FULL_MV"])
+        print(status())
+    elif cmd == "run":
+        print("limits %d-%d%%; %s" % (cfg["LOW"], cfg["HIGH"], status()), flush=True)
+        try:
+            while True:
+                step()
+                time.sleep(cfg["INTERVAL"])
+        finally:
+            set_drain(False)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch temperature, thermal drivers and network; act when they go wrong
+After=network.target systemd-modules-load.service
+
+[Service]
+ExecStart=/usr/sbin/p3s-watchdog run
+Restart=always
+RestartSec=10
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Raw TCP throughput test. On the phone: p3s-nettest serve <ip> <port> <bytes>; on the other
+machine: p3s-nettest client <ip> <port> <bytes>."""
+import socket, sys, time
+mode, host, port, nbytes = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+buf = bytes(1 << 20)
+if mode == "serve":            # serve: receive everything, then send nbytes back
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind((host, port)); s.listen(1); c, _ = s.accept()
+    got = 0
+    while got < nbytes:
+        d = c.recv(1 << 20)
+        if not d: break
+        got += len(d)
+    c.sendall(b"k")
+    sent = 0
+    while sent < nbytes:
+        c.sendall(buf); sent += len(buf)
+    c.close()
+else:
+    c = socket.create_connection((host, port))
+    t = time.time(); sent = 0
+    while sent < nbytes:
+        c.sendall(buf); sent += len(buf)
+    c.recv(1); up = time.time() - t
+    t = time.time(); got = 0
+    while got < nbytes:
+        d = c.recv(1 << 20)
+        if not d: break
+        got += len(d)
+    down = time.time() - t
+    print("to phone: %.0f Mbit/s   from phone: %.0f Mbit/s   (%d MB each way)" % (sent * 8 / up / 1e6, got * 8 / down / 1e6, nbytes >> 20))

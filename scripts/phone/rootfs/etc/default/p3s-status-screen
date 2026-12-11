@@ -1,0 +1,6 @@
+# p3s-status-screen settings. Restart the service after editing.
+REFRESH=5            # seconds between redraws
+BRIGHTNESS=160       # 8..2047; keep it low, the panel is an OLED
+SCREEN_SECONDS=300     # 0 = always on; otherwise turn the panel off after this many seconds
+                     # (any button turns it on again)
+SHIFT=1              # move the page a little every minute against burn-in

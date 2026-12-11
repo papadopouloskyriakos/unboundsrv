@@ -1,0 +1,13 @@
+# device images, firmware and dumps
+backups/*
+!backups/.gitkeep
+*.img
+*.img.lz4
+*.tar.md5
+*.pit
+*.bin
+build/
+firmware/
+
+# local scratch
+work/

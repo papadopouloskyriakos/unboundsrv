@@ -1,0 +1,12 @@
+[Unit]
+Description=Status page on the phone's display
+After=systemd-backlight@backlight:s6e3had-backlight.service multi-user.target
+Conflicts=getty@tty1.service
+
+[Service]
+ExecStart=/usr/sbin/p3s-status-screen run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

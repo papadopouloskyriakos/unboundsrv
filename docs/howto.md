@@ -1,0 +1,375 @@
+# How to turn a Galaxy S21 Ultra into a Linux server
+
+This guide takes a Samsung Galaxy S21 Ultra 5G (**SM-G998B**, the Exynos model) from stock Android
+to a headless Ubuntu 26.04 LTS server on a mainline 7.3 kernel: SSH, Wi-Fi, gigabit Ethernet
+through a USB-C dock, Docker, WireGuard, a charge limit, thermal throttling and two watchdogs.
+
+Everything here was done on one phone in December 2026. Where a step was not verified it says so.
+Read the whole guide once before starting.
+
+## 0. Before you start
+
+### What you get
+
+- 8 cores (1x X1, 3x A78, 4x A55), 12 GB RAM, 512 GB or 256 GB UFS storage, a built-in UPS (the battery)
+- Ubuntu 26.04 LTS arm64, key-only SSH, automatic security updates
+- Wi-Fi (BCM4389), USB3 host, about 940 Mbit/s Ethernet through a USB-C dock
+- Docker, WireGuard, compressed swap
+- The screen shows a status page; the buttons switch pages, shut down and reboot
+
+### What you lose
+
+- **Android and all data on the phone.** Unlocking the bootloader wipes it.
+- **Warranty and Knox.** The Knox bit trips for good; Samsung Pay, Secure Folder and similar never work again, even back on stock.
+- **Phone functions under Linux:** no calls or mobile data, no cameras, no GPU acceleration, no audio, no video output, no suspend.
+
+### What can go wrong
+
+- A wrong flash to the wrong partition can destroy the phone's radio calibration (`EFS`) for good.
+  This guide only ever writes `boot` and `userdata`. Do not improvise.
+- Lithium batteries do not like being at 100 % and hot for months. The charge limit and thermal
+  throttling in this guide exist for that reason. Add a heatsink for sustained load: without one
+  the SoC sits at about 90 C when all cores are busy.
+- This is a hobby port on top of another hobby port. Nothing here is supported by Samsung, Ubuntu
+  or the kernel community.
+
+### Which phone
+
+| | |
+|---|---|
+| Works | **SM-G998B** (Exynos 2100, international), codename `p3s` |
+| Does not work | SM-G998U/U1/W/N/0 (Snapdragon): different SoC, mostly locked bootloaders |
+| Untested | S21 (`o1s`) and S21+ (`t2s`) with Exynos: same SoC, different board files |
+
+The phone used here ran firmware `G998BXXSIHYK1` (Android 15, One UI 7). **Do not update to One
+UI 8 first**: Samsung removed bootloader unlocking in it. Decline any OTA.
+
+### What you need
+
+- A Linux PC, x86_64. Ubuntu 24.04 was used; about 40 GB free disk.
+- A USB-C data cable.
+- For Ethernet: a USB-C hub or dock with power pass-through and an RTL8153 or AX88179 network
+  port. Used here: the PINE64 PinePhone Pro USB-C Docking Bar.
+- A USB-C PD charger for the dock. **Chargers matter**: one of two chargers tried made the dock
+  fall back to USB2 (it did the same on a laptop). If you only get 480 Mbit/s, try another charger.
+- An SSH key pair on the PC (`ssh-keygen -t ed25519`).
+
+### Rules this guide follows
+
+- Flash only `boot` and `userdata`. Never touch `EFS`, `SEC_EFS`, `CPEFS`, `BOOTLOADER`, `PARAM`,
+  `UP_PARAM`, `RADIO`.
+- Never write your IMEI or serial number into an issue, a log you post, or a fork of this repo.
+- Third-party repositories are untrusted. Read a script before you run it.
+
+### Key combinations
+
+| Goal | Action |
+|---|---|
+| Download mode | Power off, hold Vol Up + Vol Down, plug in the USB cable from the PC |
+| Forced restart | Hold Vol Down + Power for about 7 s |
+| Rescue shell | Press Vol Down during the 5 s menu our boot image shows |
+
+## 1. Prepare the phone (in Android)
+
+1. Remove your Google and Samsung accounts (Settings, Accounts). Skipping this can leave the phone
+   asking for the old account after the wipe.
+2. Settings, About phone, Software information: tap *Build number* seven times.
+3. Settings, Developer options: switch on **OEM unlocking** and **USB debugging**.
+   If *OEM unlocking* is missing, the phone must stay online with a SIM or Wi-Fi for up to seven
+   days before it appears; it is also missing on carrier-locked and Snapdragon models.
+4. Note the firmware version (Settings, About phone, Software information, *Baseband version* /
+   *Build number*) and the region code (CSC). You need the same firmware in step 3.
+
+## 2. Unlock the bootloader
+
+This wipes the phone.
+
+1. Power off. Hold Vol Up + Vol Down and plug in the USB cable.
+2. On the warning screen, long-press **Vol Up** to open the unlock screen, then press Vol Up to
+   confirm. The phone wipes itself and boots Android.
+3. Go through the setup again **without adding any account**, connect to Wi-Fi once, re-enable
+   Developer options and check that *OEM unlocking* is still on and greyed out. That confirms the
+   unlock is permanent.
+
+## 3. Set up the build machine
+
+```sh
+sudo apt install git build-essential bc bison flex libssl-dev libelf-dev device-tree-compiler \
+  gcc-aarch64-linux-gnu qemu-user-static binfmt-support mmdebstrap e2fsprogs \
+  heimdall-flash adb lz4 android-sdk-libsparse-utils python3 curl xz-utils zstd
+
+mkdir -p ~/unbound/{src,tools,firmware/stock,backups,out}
+git clone <this repository> ~/unbound/repo
+cd ~/unbound/repo
+cp scripts/build-rescue.sh scripts/build-rootfs.sh ~/unbound/
+cp -r scripts/phone ~/unbound/phone
+cp -r modules ~/unbound/modules
+cp ~/.ssh/id_ed25519.pub ~/unbound/key.pub
+```
+
+Two tools are not usable from Ubuntu 24.04's packages (`mkbootimg` is broken there, `avbtool` is
+not packaged). Take them from AOSP and put them, executable, at `~/unbound/tools/mkbootimg` and
+`~/unbound/tools/avbtool`:
+
+- `mkbootimg.py` with its `gki/` directory, from `platform/system/tools/mkbootimg` (branch `android12-release` was used)
+- `avbtool.py`, from `platform/external/avb`
+
+### Stock firmware
+
+You need the stock firmware for **your** version and region. It is your way back to Android and
+the source of the Wi-Fi firmware. It is Samsung's property: this repository does not contain it,
+and you should not redistribute it.
+
+Download it with a Samsung firmware downloader (this project used `samloader`; SamFw-style sites
+also work) and check the version string matches the phone. From the `AP_...tar.md5` archive
+extract and decompress the images:
+
+```sh
+cd ~/unbound/firmware/stock
+tar -xf /path/to/AP_G998B....tar.md5 boot.img.lz4 vbmeta.img.lz4 recovery.img.lz4 \
+    vendor_boot.img.lz4 dtbo.img.lz4 super.img.lz4
+lz4 -d boot.img.lz4 boot.img            # repeat for the others you want to keep
+sha256sum *.img > SHA256SUMS
+```
+
+### Wi-Fi firmware
+
+The Wi-Fi chip needs Samsung's firmware files from the `vendor` partition (`/vendor/etc/wifi/`).
+Two ways to get them:
+
+- **From the running phone, before you leave Android** (simplest): `adb pull /vendor/etc/wifi ~/unbound/firmware/stock/wifi-fw`.
+  Not verified on this project; if `adb` is refused read access, use the second way.
+- **From the firmware archive** (used here): decompress `super.img.lz4`, convert it with
+  `simg2img`, split it with `lpunpack` (from AOSP, or any "lpunpack" build you trust), mount
+  `vendor.img` read-only (it is ext4) and copy `etc/wifi/*` to `~/unbound/firmware/stock/wifi-fw/`.
+
+The build needs these three files in that directory (names as Samsung ships them):
+`bcmdhd_sta.bin_c1`, `nvram.txt_ES40_semco_c1`, `bcmdhd_clm.blob`. They fit the `BCM4389` C1 chip
+with a Semco module, which is what this phone has. If Wi-Fi fails with `FW failed to initialize`,
+your phone has another variant; the build copies all variants to `/lib/firmware/brcm-p3s/` so you
+can try them (the `_c0` pair, or a Murata `nvram`).
+
+## 4. Build the kernel and the boot image
+
+The kernel is the mainline port by omnipha, pinned to the commit this guide was tested with, plus
+three patches from this repository.
+
+```sh
+cd ~/unbound/src
+git clone https://github.com/omnipha/linux-samsung-s21-exynos2100.git omnipha-linux
+cd omnipha-linux
+git checkout 352f6637c
+for p in ~/unbound/repo/patches/000*.patch; do git apply "$p"; done
+```
+
+| Patch | What it adds |
+|---|---|
+| `0001` | USB3 (SuperSpeed) host, re-initialising the PHY when the plug is flipped, DisplayPort alt-mode entry for docks that hide their hub until then |
+| `0002` | Temperature sensors and CPU frequency scaling through the SoC's power-management firmware. Without it the phone has **no thermal throttling at all** |
+| `0003` | The SoC's hardware watchdog |
+
+Configure and build (about 10 minutes on a fast machine):
+
+```sh
+KB=~/unbound/out/kbuild
+M="make -C $HOME/unbound/src/omnipha-linux O=$KB ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-"
+$M p3s_rescue_defconfig
+~/unbound/repo/scripts/kernel-config-unbound.sh ~/unbound/src/omnipha-linux $KB
+$M olddefconfig
+$M -j"$(nproc)" Image dtbs modules
+```
+
+Then the boot image. It contains the kernel, the device tree and a small rescue system (BusyBox,
+an SSH server that accepts only your key, and the tool that writes the root filesystem):
+
+```sh
+cd ~/unbound
+./build-rescue.sh key.pub firmware/stock/boot.img
+sha256sum out/boot.img
+```
+
+`build-rescue.sh` downloads BusyBox (from Debian, checksum-verified) and Dropbear (pinned
+checksum) and takes the rescue scripts from the kernel repository's `p3s-rescue/` directory. Those
+scripts come from a third party: skim them before building.
+
+## 5. Build the Ubuntu image
+
+```sh
+cd ~/unbound
+cat > wifi.conf <<'EOF'        # optional: join this network on first boot
+SSID=your-network
+PSK=your-password
+EOF
+chmod 600 wifi.conf
+sudo WIFI_CONF=$PWD/wifi.conf ./build-rootfs.sh key.pub
+```
+
+About 20 minutes (the arm64 packages are installed under emulation). The result is
+`out/ubuntu-root.img`, 6 GB, and its SHA-256 on the last line. Useful settings, as environment
+variables after `sudo`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PHONE_HOSTNAME` | `unbound` | host name |
+| `PHONE_USER` | `unbound` | login user (sudo without password, your key) |
+| `PHONE_EXTRA_USERS` | none | more users of the same kind |
+| `WIFI_CONF` | none | file with `SSID=` and `PSK=` lines |
+| `SUITE` | `resolute` | Ubuntu release (`noble` for 24.04) |
+
+Without `WIFI_CONF` the image has no Wi-Fi profile; you then need the USB link or Ethernet for the
+first login.
+
+## 6. Back up, then flash
+
+### Back up first
+
+In download mode (power off, hold both volume keys, plug in):
+
+```sh
+heimdall print-pit > ~/unbound/backups/pit.txt
+heimdall download-pit --output ~/unbound/backups/p3s.pit
+```
+
+Keep the stock `boot.img` and its checksum from step 3; that is your backup of the only firmware
+partition this guide overwrites. `userdata` holds nothing after the unlock wipe.
+
+### Flash the boot image
+
+Still in download mode:
+
+```sh
+heimdall flash --BOOT ~/unbound/out/boot.img
+```
+
+Heimdall ends with "Failed to receive reboot confirmation"; the flash is still good. If the phone
+does not restart, hold Vol Down + Power for 7 s. **Keep the phone plugged into the PC.**
+
+The screen shows kernel messages and then a 5 s menu. With nothing on `userdata` yet, it stays in
+the rescue shell by itself.
+
+### Reach the rescue shell
+
+The phone appears on the PC as a USB network card (`enx...`). Give the PC side an address and log in:
+
+```sh
+ip -br link | grep enx                       # find the interface
+sudo ip addr add 172.16.42.1/24 dev enxXXXXXXXXXXXX
+ssh root@172.16.42.2                         # your key from key.pub
+```
+
+Check that storage is there before writing to it:
+
+```sh
+ls -l /dev/block/by-name/userdata            # must exist
+```
+
+### Write the Ubuntu image
+
+From the PC, with the size and checksum of your image:
+
+```sh
+cd ~/unbound/out
+BYTES=$(stat -c %s ubuntu-root.img); SUM=$(sha256sum ubuntu-root.img | cut -d' ' -f1)
+gzip -1 -c ubuntu-root.img | ssh root@172.16.42.2 "gzip -dc | p3s-flash-rootfs - $BYTES $SUM"
+```
+
+`p3s-flash-rootfs` writes only to the partition named `userdata`, refuses anything else, checks
+the checksum of what it received and reads the partition back. It must end with
+`OK: flashed /dev/sda34 ...`. This took about five minutes.
+
+### First boot
+
+Restart with Vol Down + Power (7 s) and leave the menu alone. The first boot generates SSH host
+keys and grows the filesystem to the whole partition. After about a minute:
+
+```sh
+ssh unbound@172.16.42.2          # over USB, or the Wi-Fi address shown on the phone's screen
+```
+
+A caution from experience: a phone that hangs while attached to a PC's USB port as a network
+gadget stalled that PC's USB controller (and with it Bluetooth) until the phone was unplugged. If
+anything on the PC misbehaves during these steps, unplug the phone first.
+
+## 7. After the first boot
+
+```sh
+systemctl is-system-running        # "running"
+systemctl --failed                 # empty
+sudo p3s-status-screen once        # the status page, as text
+sudo p3s-charge-limit status
+```
+
+- **Wi-Fi later:** `sudo nmcli device wifi connect <ssid> password <password>`.
+- **Ethernet:** plug in the dock; the wired connection is preferred automatically.
+  `lsusb -t` should show the dock's hub and network adapter at `5000M`.
+- **WireGuard:** `sudo p3s-wg-setup` creates the server (`wg0`, 10.77.0.1/24, UDP 51820) and one
+  client file, `/etc/wireguard/clients/client1.conf`. Replace `ENDPOINT` in it with your public
+  address and forward the UDP port on your router.
+- **Docker** is installed and enabled: `sudo docker run --rm hello-world`.
+- **Firewall:** none is configured. Add one (nftables is installed) before exposing the phone to
+  networks you do not trust.
+
+### What runs on the phone
+
+| Piece | What it does | Settings |
+|---|---|---|
+| `p3s-charge-limit` | Holds the battery between 75 and 80 % by lowering the charger's float voltage | `/etc/default/p3s-charge-limit` |
+| Thermal throttling | Kernel slows the CPUs from 70 C; powers off at 110 C | device tree (patch `0002`) |
+| `p3s-watchdog` | Warns at 95 C, powers off after 90 s at 102 C; restarts networking after 5 min without the gateway, reboots after 30 min | `/etc/default/p3s-watchdog` |
+| Hardware watchdog | Resets the phone if the kernel or systemd hangs for 30 s | `/etc/systemd/system.conf.d/10-p3s-watchdog.conf` |
+| `p3s_poweroff` module | Makes power-off stay off (see Known problems for why it is needed) | `/etc/modprobe.d/p3s-poweroff.conf` |
+| `p3s-status-screen` | Status page on the display, screen off after 5 min, button handling | `/etc/default/p3s-status-screen` |
+| `p3s-soak [minutes]` | Load test: all cores plus disk writes, logs temperatures | |
+
+### Buttons
+
+| Button | Action |
+|---|---|
+| Power, short | Screen on / off |
+| Power, held 3 s | Clean shutdown (countdown on screen, release to cancel) |
+| Vol Up / Vol Down | Next / previous page |
+| Both volume keys, held 3 s | Clean reboot |
+
+## 8. Recovery
+
+- **Rescue shell:** press Vol Down in the 5 s boot menu while plugged into the PC, then
+  `ssh root@172.16.42.2`. `userdata` is not mounted there; `mount /dev/sda34 /mnt` to repair
+  files. The rescue shell has its own SSH host key, so use a separate `known_hosts` entry.
+- **Download mode from Linux:** `sudo systemctl reboot --reboot-argument=download`.
+- **New kernel without download mode:** from the running system,
+  `sudo dd if=boot.img of=/dev/disk/by-partlabel/boot bs=4M conv=fsync`, compare
+  `sha256sum` of the partition's first bytes with the image, reboot. Keep the previous image.
+- **Back to Android:** download mode, `heimdall flash --BOOT firmware/stock/boot.img`, then a
+  factory reset from stock recovery (hold Vol Up + Power with the cable plugged in), because
+  `userdata` no longer holds Android data. Not exercised on this project.
+
+## 9. Known problems and things not tested
+
+- **Power-off.** The bootloader leaves two "restart after power loss" features of the power chip
+  on; without the `p3s_poweroff` module every power-off turns into a restart. With it, power-off
+  works unplugged. With a charger attached it was not tested; the bootloader may start the phone
+  when it sees external power.
+- **Screen.** Something switches the display's refresh trigger off about 17 s into boot. The
+  status screen service switches it back on. Without that service the screen looks frozen.
+- **Chargers and USB3.** See "What you need". A dock plugged in with one particular charger
+  attached only ever came up as USB2.
+- **Thunderbolt docks.** A Dell WD22TB4 keeps its USB hub hidden until the host enters
+  DisplayPort alt mode. Patch `0001` does that automatically; it was not retested end to end.
+- **No clock battery support.** The time is wrong until the network is up and NTP has synced.
+- **CPU idle states are off**, so idle power is higher than it could be.
+- **The maximum CPU frequencies are capped** at 2.08 GHz (big and mid cores); the vendor kernel
+  only goes higher with a current monitor this port does not have.
+- **Soak test without cooling:** 30 minutes at full load held 89 C average, 92 C peak, throttled
+  to roughly 1 GHz. Longer runs and runs with a heatsink are not done yet.
+- **Not tested:** a real kernel hang under the hardware watchdog, WireGuard from outside the home
+  network, a flat battery followed by power returning, months of uptime.
+
+## 10. Credits
+
+- Mainline kernel port and rescue system: [omnipha/linux-samsung-s21-exynos2100](https://github.com/omnipha/linux-samsung-s21-exynos2100)
+- Register values and sequences were read from Samsung's GPL kernel source for the Exynos 2100
+  (5.4 vendor tree).
+- Flashing notes from the postmarketOS ports for the S21 family:
+  [andersabra/samsung-p3s-postmarket-port](https://github.com/andersabra/samsung-p3s-postmarket-port),
+  [SalaniLeo/postmarketos-s21plus](https://github.com/SalaniLeo/postmarketos-s21plus)
+- [Heimdall](https://github.com/Benjamin-Dobell/Heimdall) for download-mode flashing

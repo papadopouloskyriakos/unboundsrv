@@ -1,0 +1,18 @@
+#!/bin/sh
+# Start the USB gadget network with the port's p3s-gadget-init, minus one behaviour: that script
+# gives the gadget address (172.16.42.2) to any enx* interface when the gadget has no network
+# device. In host mode that is the dock's Ethernet adapter, which then never gets DHCP (seen
+# 2026-12-11). The rescue initramfs copies its own p3s-gadget-init over the one in the root
+# filesystem at every boot, so the script cannot be fixed in place; run a filtered copy instead.
+# With the enx* branch renamed, such interfaces fall through to the generic branch, which only
+# accepts DEVTYPE=gadget.
+set -e
+SRC=/usr/sbin/p3s-gadget-init
+RUN=/run/p3s-gadget-init
+if grep -q '^        enx\*)$' "$SRC"; then
+    sed 's/^        enx\*)$/        p3s-enx-disabled*)/' "$SRC" > "$RUN"
+else
+    echo "p3s-gadget-start: enx branch not found in $SRC, running it unchanged" >&2
+    cp "$SRC" "$RUN"
+fi
+exec /bin/sh "$RUN"

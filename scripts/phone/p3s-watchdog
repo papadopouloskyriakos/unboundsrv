@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Thermal and network watchdog for the phone server. Runs ON THE PHONE as root.
+
+  temperature  hottest thermal zone >= TEMP_WARN: one journal warning per episode
+               >= TEMP_OFF for TEMP_OFF_SECONDS: sync and power off (the kernel's own
+               critical trip at 110 C stays as the last line)
+  drivers      no thermal zones, or no cpufreq policy: an error in the journal every 10 min
+               (without them nothing throttles the SoC)
+  network      no ping reply for NET_RESTART s: restart NetworkManager; for NET_REBOOT s:
+               reboot, at most once per REBOOT_MIN_GAP (so a dead router cannot make it loop)
+
+  p3s-watchdog run       service loop
+  p3s-watchdog status    one line of state
+Settings: /etc/default/p3s-watchdog. P3S_WATCHDOG_DRY=1 logs the actions instead of taking them.
+"""
+import glob, os, subprocess, sys, time
+
+CONF = "/etc/default/p3s-watchdog"
+STAMP = "/var/lib/p3s-watchdog.last-reboot"
+DRY = os.environ.get("P3S_WATCHDOG_DRY") == "1"
+cfg = {"INTERVAL": 30, "TEMP_WARN": 95, "TEMP_OFF": 102, "TEMP_OFF_SECONDS": 90,
+       "NET_TARGET": "", "NET_RESTART": 300, "NET_REBOOT": 1800, "REBOOT_MIN_GAP": 21600}
+
+
+def load_conf():
+    try:
+        for line in open(CONF):
+            line = line.split("#", 1)[0].strip()
+            if "=" in line:
+                k, v = (x.strip() for x in line.split("=", 1))
+                if k in cfg:
+                    cfg[k] = v if k == "NET_TARGET" else int(v)
+    except FileNotFoundError:
+        pass
+    for k in os.environ:                      # P3S_WD_<NAME>=value overrides, for testing
+        if k.startswith("P3S_WD_") and k[7:] in cfg:
+            cfg[k[7:]] = os.environ[k] if k[7:] == "NET_TARGET" else int(os.environ[k])
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def act(what, *cmd):
+    log("ACTION: " + what + (" (dry run, not done)" if DRY else ""))
+    if not DRY:
+        subprocess.call(cmd)
+
+
+def temps():
+    out = {}
+    for z in glob.glob("/sys/class/thermal/thermal_zone*"):
+        try:
+            out[open(z + "/type").read().strip()] = int(open(z + "/temp").read()) / 1000
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def gateway():
+    if cfg["NET_TARGET"]:
+        return cfg["NET_TARGET"]
+    try:
+        for line in subprocess.check_output(["ip", "-4", "route", "show", "default"], text=True).splitlines():
+            parts = line.split()
+            if "via" in parts:
+                return parts[parts.index("via") + 1]
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return None
+
+
+def ping(host):
+    return host is not None and subprocess.call(
+        ["ping", "-c", "1", "-W", "3", "-q", host], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+
+def status():
+    t = temps()
+    gw = gateway()
+    return "hottest=%s zones=%d cpufreq_policies=%d gateway=%s ping=%s" % (
+        ("%.0fC (%s)" % (max(t.values()), max(t, key=t.get))) if t else "none", len(t),
+        len(glob.glob("/sys/devices/system/cpu/cpufreq/policy*")), gw, "ok" if ping(gw) else "FAIL")
+
+
+def run():
+    log("started%s; %s" % (" (dry run)" if DRY else "", status()))
+    hot_since = warned = None
+    net_down_since = None
+    nm_restarted = False
+    last_driver_err = 0
+    while True:
+        now = time.monotonic()
+        t = temps()
+        if not t or not glob.glob("/sys/devices/system/cpu/cpufreq/policy*"):
+            if now - last_driver_err >= 600 or not last_driver_err:
+                log("ERROR: thermal zones=%d, cpufreq policies=%d: the SoC is not being throttled; "
+                    "check exynos_acpm_thermal and exynos2100_acpm_cpufreq"
+                    % (len(t), len(glob.glob("/sys/devices/system/cpu/cpufreq/policy*"))))
+                last_driver_err = now or 1
+        if t:
+            hottest = max(t.values())
+            if hottest >= cfg["TEMP_WARN"]:
+                if not warned:
+                    log("WARNING: %.0f C on %s (warn at %d)" % (hottest, max(t, key=t.get), cfg["TEMP_WARN"]))
+                    warned = True
+            elif warned and hottest < cfg["TEMP_WARN"] - 5:
+                log("temperature back to %.0f C" % hottest)
+                warned = None
+            if hottest >= cfg["TEMP_OFF"]:
+                hot_since = hot_since or now
+                if now - hot_since >= cfg["TEMP_OFF_SECONDS"]:
+                    act("%.0f C for %d s: powering off" % (hottest, now - hot_since),
+                        "sh", "-c", "sync; systemctl poweroff")
+                    hot_since = None
+            else:
+                hot_since = None
+        if ping(gateway()):
+            if net_down_since:
+                log("network back after %d s" % (now - net_down_since))
+            net_down_since, nm_restarted = None, False
+        else:
+            net_down_since = net_down_since or now
+            down = now - net_down_since
+            if down >= cfg["NET_REBOOT"]:
+                try:
+                    last = float(open(STAMP).read())
+                except (OSError, ValueError):
+                    last = 0
+                if time.time() - last >= cfg["REBOOT_MIN_GAP"]:
+                    if not DRY:
+                        open(STAMP, "w").write(str(time.time()))
+                    act("no network for %d s: rebooting" % down, "sh", "-c", "sync; systemctl reboot")
+                    net_down_since = now
+            elif down >= cfg["NET_RESTART"] and not nm_restarted:
+                act("no network for %d s: restarting NetworkManager" % down,
+                    "systemctl", "restart", "NetworkManager")
+                nm_restarted = True
+        time.sleep(cfg["INTERVAL"])
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    load_conf()
+    if cmd == "status":
+        print(status())
+    elif cmd == "run":
+        run()
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

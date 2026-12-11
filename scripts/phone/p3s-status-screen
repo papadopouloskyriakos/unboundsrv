@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Full-screen text status page on the phone's own display. Runs ON THE PHONE as root.
+
+The panel is a command-mode OLED: the display controller (DECON) only sends a frame when its
+hardware trigger is enabled. The kernel enables it at boot, but after the hand-over to Ubuntu the
+register is back at the bootloader's value (trigger off) and the screen shows the last rescue
+lines for ever. What resets it is not known yet, so this program re-enables the trigger whenever
+it finds it off (and logs that), then draws on the text console.
+
+Burn-in: the page is dim, and its position shifts a little every minute. SCREEN_SECONDS > 0
+turns the panel off after that many seconds; any button turns it on again.
+
+Buttons (logind must ignore the power key: /etc/systemd/logind.conf.d/10-p3s-keys.conf):
+  power, short press             screen off / on
+  power, held 3 s                clean shutdown, countdown on the screen, release to cancel
+  volume up / volume down        next / previous page
+  both volume keys, held 3 s     clean reboot, same countdown
+P3S_KEYS_DRY=1 logs the shutdown and reboot instead of doing them.
+
+  p3s-status-screen run            service loop (draws on /dev/tty1)
+  p3s-status-screen once           print one page to stdout (works over SSH)
+  p3s-status-screen trigger        check or re-enable the frame trigger, print the result
+Settings: /etc/default/p3s-status-screen
+"""
+import glob, mmap, os, select, shutil, struct, subprocess, sys, time
+
+CONF = "/etc/default/p3s-status-screen"
+cfg = {"REFRESH": 5, "BRIGHTNESS": 160, "SCREEN_SECONDS": 0, "SHIFT": 1, "TTY": "/dev/tty1"}
+BL = "/sys/class/backlight/s6e3had-backlight/"
+BAT = "/sys/class/power_supply/max170xx_battery/"
+CHG = "/sys/class/power_supply/max77705-charger/"
+DT_TRIG = "/proc/device-tree/chosen/framebuffer/samsung,decon-trig"
+GLOBAL_CON, GLOBAL_EN, TRIG_MASK, TRIG_EN = 0x20, 0x1, 0x10, 0x1
+SERVICES = ["ssh", "docker", "wg-quick@wg0", "p3s-watchdog", "p3s-charge-limit", "NetworkManager"]
+
+R, B, DIM = "\033[0m", "\033[1m", "\033[2m"
+RED, GRN, YEL, CYN, WHT = "\033[31m", "\033[32m", "\033[33m", "\033[36m", "\033[37m"
+
+
+def load_conf():
+    try:
+        for line in open(CONF):
+            line = line.split("#", 1)[0].strip()
+            if "=" in line:
+                k, v = (x.strip() for x in line.split("=", 1))
+                if k in cfg:
+                    cfg[k] = v if k == "TTY" else int(v)
+    except FileNotFoundError:
+        pass
+
+
+def rd(path, default=""):
+    try:
+        return open(path).read().strip()
+    except OSError:
+        return default
+
+
+def num(path, default=0):
+    try:
+        return int(rd(path))
+    except ValueError:
+        return default
+
+
+def sh(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=8).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def ensure_trigger():
+    """Re-enable the DECON hardware frame trigger if it is off. Returns a short description."""
+    try:
+        hi, lo, off = struct.unpack(">III", open(DT_TRIG, "rb").read(12))
+    except (OSError, struct.error):
+        return "no samsung,decon-trig in the device tree"
+    base = (hi << 32) | lo
+    fd = os.open("/dev/mem", os.O_RDWR | os.O_SYNC)
+    try:
+        m = mmap.mmap(fd, 4096, offset=base)
+        try:
+            if not struct.unpack_from("<I", m, GLOBAL_CON)[0] & GLOBAL_EN:
+                return "display controller is off"
+            trig = struct.unpack_from("<I", m, off)[0]
+            if trig & TRIG_MASK or not trig & TRIG_EN:
+                new = (trig & ~TRIG_MASK) | TRIG_EN
+                struct.pack_into("<I", m, off, new)
+                return "re-enabled (0x%08x -> 0x%08x)" % (trig, new)
+            return "on"
+        finally:
+            m.close()
+    finally:
+        os.close(fd)
+
+
+def bar(frac, width, color):
+    frac = max(0.0, min(1.0, frac))
+    n = int(round(frac * width))
+    return color + "#" * n + DIM + WHT + "." * (width - n) + R
+
+
+def level(value, warn, bad):
+    return RED if value >= bad else YEL if value >= warn else GRN
+
+
+class Sampler:
+    def __init__(self):
+        self.cpu = None
+        self.net = {}
+        self.slow_at = 0
+        self.slow = {}
+
+    def cpu_busy(self):
+        v = [int(x) for x in open("/proc/stat").readline().split()[1:8]]
+        idle, total = v[3] + v[4], sum(v)
+        prev, self.cpu = self.cpu, (idle, total)
+        if not prev or total == prev[1]:
+            return 0.0
+        return 1 - (idle - prev[0]) / (total - prev[1])
+
+    def rate(self, ifc):
+        now = time.monotonic()
+        cur = (num("/sys/class/net/%s/statistics/rx_bytes" % ifc),
+               num("/sys/class/net/%s/statistics/tx_bytes" % ifc), now)
+        prev, self.net[ifc] = self.net.get(ifc), cur
+        if not prev or now <= prev[2]:
+            return 0.0, 0.0
+        dt = now - prev[2]
+        return (cur[0] - prev[0]) * 8 / dt / 1e6, (cur[1] - prev[1]) * 8 / dt / 1e6
+
+    def slow_facts(self):
+        """Things that cost a process each: refreshed every 30 s."""
+        if time.monotonic() - self.slow_at >= 30 or not self.slow:
+            act = sh("systemctl", "is-active", *SERVICES).split()
+            self.slow = {
+                "services": dict(zip(SERVICES, act + ["?"] * len(SERVICES))),
+                "failed": len(sh("systemctl", "--failed", "--no-legend").splitlines()),
+                "containers": len(sh("docker", "ps", "-q").split()) if shutil.which("docker") else None,
+                "addrs": {l.split()[1]: l.split()[3] for l in sh("ip", "-4", "-o", "addr").splitlines()
+                          if len(l.split()) > 3},
+                "wg_peers": sh("wg", "show", "wg0", "latest-handshakes").split()[1::2],
+                "wifi_signal": next((l.split(":", 1)[1].strip() for l in
+                                     sh("iw", "dev", "wlp1s0", "link").splitlines() if "signal" in l), ""),
+            }
+            self.slow_at = time.monotonic()
+        return self.slow
+
+
+def page(s, width=90, trigger=""):
+    w = width - 2
+    out = []
+    add = out.append
+    rule = DIM + "-" * w + R
+    up = float(rd("/proc/uptime", "0").split()[0])
+    add(B + CYN + ("%s" % os.uname().nodename).upper().ljust(w - 19) + R + B
+        + time.strftime("%Y-%m-%d %H:%M:%S") + R)
+    add(DIM + "up %dd %02dh %02dm   kernel %s" % (up // 86400, up % 86400 // 3600, up % 3600 // 60,
+                                                  os.uname().release) + R)
+    add(rule)
+
+    add(B + "TEMPERATURE" + R)
+    zones = {}
+    for z in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
+        zones[rd(z + "/type").replace("-thermal", "").replace("max170xx_", "")] = num(z + "/temp") / 1000
+    for name, t in zones.items():
+        add("  %-8s %5.1f C  %s" % (name, t, bar((t - 20) / 90, w - 22, level(t, 75, 95))))
+    if not zones:
+        add(RED + "  no thermal zones: the SoC is not being throttled" + R)
+    add(rule)
+
+    add(B + "CPU" + R)
+    busy = s.cpu_busy()
+    add("  busy     %5.1f %%  %s" % (busy * 100, bar(busy, w - 22, level(busy * 100, 70, 90))))
+    for pol in sorted(glob.glob("/sys/devices/system/cpu/cpufreq/policy*")):
+        cur, mx = num(pol + "/scaling_cur_freq"), num(pol + "/cpuinfo_max_freq", 1)
+        cpus = rd(pol + "/related_cpus").split()
+        label = "cpu%s-%s" % (cpus[0], cpus[-1]) if len(cpus) > 1 else "cpu%s" % cpus[0]
+        add("  %-8s %5.2f GHz %s" % (label, cur / 1e6, bar(cur / mx, w - 22, CYN)))
+    add("  load     %s" % " ".join(rd("/proc/loadavg").split()[:3]))
+    add(rule)
+
+    add(B + "MEMORY AND DISK" + R)
+    mem = {l.split(":")[0]: int(l.split()[1]) for l in open("/proc/meminfo")}
+    used = mem["MemTotal"] - mem["MemAvailable"]
+    add("  ram      %4.1f / %4.1f GB  %s" % (used / 1048576, mem["MemTotal"] / 1048576,
+        bar(used / mem["MemTotal"], w - 30, level(used / mem["MemTotal"] * 100, 80, 92))))
+    if mem.get("SwapTotal"):
+        su = mem["SwapTotal"] - mem["SwapFree"]
+        add("  swap     %4.1f / %4.1f GB  %s" % (su / 1048576, mem["SwapTotal"] / 1048576,
+            bar(su / mem["SwapTotal"], w - 30, level(su / mem["SwapTotal"] * 100, 50, 80))))
+    st = os.statvfs("/")
+    du, dt = (st.f_blocks - st.f_bfree) * st.f_frsize / 1e9, st.f_blocks * st.f_frsize / 1e9
+    add("  disk     %4.0f / %4.0f GB  %s" % (du, dt, bar(du / dt, w - 30, level(du / dt * 100, 80, 92))))
+    add(rule)
+
+    add(B + "BATTERY" + R)
+    cap, ma = num(BAT + "capacity"), num(BAT + "current_now") // 1000
+    add("  charge   %3d %%   %s" % (cap, bar(cap / 100, w - 21, GRN if 20 <= cap <= 85 else YEL)))
+    add("  %s  %+d mA  %.2f V  hold/charge voltage %.2f V" % (
+        rd(BAT + "status", "?"), ma, num(BAT + "voltage_now") / 1e6,
+        num(CHG + "constant_charge_voltage") / 1e6))
+    add(rule)
+
+    add(B + "NETWORK" + R)
+    slow = s.slow_facts()
+    for ifc in sorted(os.listdir("/sys/class/net")):
+        if not ifc.startswith(("enx", "wlp", "wg", "ncm")):
+            continue
+        state = rd("/sys/class/net/%s/operstate" % ifc)
+        rx, tx = s.rate(ifc)
+        extra = ""
+        if ifc.startswith("enx"):
+            extra = "%s Mb/s link" % rd("/sys/class/net/%s/speed" % ifc, "?")
+        elif ifc.startswith("wlp"):
+            extra = slow["wifi_signal"]
+        elif ifc.startswith("wg"):
+            state = "up"
+            extra = "%d peer(s) seen" % sum(1 for h in slow["wg_peers"] if h != "0")
+        col = GRN if state == "up" else DIM
+        add("  %s%-16s%s %-18s %-14s rx %7.1f  tx %7.1f Mbit/s" % (
+            col, ifc, R, slow["addrs"].get(ifc, "-"), extra, rx, tx))
+    usb = sorted({rd(d + "/speed") for d in glob.glob("/sys/bus/usb/devices/[0-9]*-[0-9]*") if "." not in os.path.basename(d) and ":" not in d})
+    add("  USB-C port: %s" % (", ".join("%s Mbit/s" % x for x in usb) if usb else "nothing attached as a device"))
+    add(rule)
+
+    add(B + "SERVICES" + R)
+    line = "  "
+    for name, state in slow["services"].items():
+        item = "%s%s %s%s   " % (GRN if state == "active" else RED, "ok " if state == "active" else "DOWN", name, R)
+        line += item
+    add(line)
+    c = slow["containers"]
+    add("  containers running: %s    failed units: %s%d%s" % (
+        "-" if c is None else c, RED if slow["failed"] else GRN, slow["failed"], R))
+    if trigger and trigger != "on":
+        add(DIM + "  display trigger: " + trigger + R)
+    return out
+
+
+def set_brightness(value):
+    try:
+        open(BL + "brightness", "w").write(str(value))
+    except OSError:
+        pass
+
+
+KEY_VOLDOWN, KEY_VOLUP, KEY_POWER = 114, 115, 116
+EV_KEY, EVENT = 1, struct.Struct("llHHi")       # struct input_event on 64-bit
+HOLD_SECONDS = 3
+DRY = os.environ.get("P3S_KEYS_DRY") == "1"
+
+
+def key_devices():
+    """Open every input device that has one of the three buttons."""
+    devs = []
+    for ev in sorted(glob.glob("/dev/input/event*")):
+        try:
+            bits = int("".join(w.zfill(16) for w in rd(
+                "/sys/class/input/%s/device/capabilities/key" % os.path.basename(ev)).split()), 16)
+        except ValueError:
+            continue
+        if bits & (1 << KEY_POWER | 1 << KEY_VOLUP | 1 << KEY_VOLDOWN):
+            try:
+                devs.append(os.open(ev, os.O_RDONLY | os.O_NONBLOCK))
+            except OSError:
+                pass
+    return devs
+
+
+def detail_page(s, width=90):
+    w = width - 2
+    out = [B + CYN + "DETAIL".ljust(w - 8) + R + B + time.strftime("%H:%M:%S") + R, DIM + "-" * w + R]
+    out.append(B + "CONTAINERS" + R)
+    rows = sh("docker", "ps", "--format", "{{.Names}}\t{{.Status}}\t{{.Image}}").splitlines() if shutil.which("docker") else []
+    out += ["  %-24s %-24s %s" % tuple((r.split("\t") + ["", ""])[:3]) for r in rows[:12]] or [DIM + "  none running" + R]
+    out.append(DIM + "-" * w + R)
+    out.append(B + "BUSIEST PROCESSES" + R)
+    out.append(DIM + "   cpu%   mem%  command" + R)
+    for l in sh("ps", "-eo", "pcpu,pmem,comm", "--sort=-pcpu").splitlines()[1:11]:
+        f = l.split(None, 2)
+        if len(f) == 3:
+            out.append("  %5s  %5s  %s" % (f[0], f[1], f[2][:w - 18]))
+    out.append(DIM + "-" * w + R)
+    out.append(B + "LATEST WARNINGS AND ERRORS (journal)" + R)
+    logs = sh("journalctl", "-b", "-p", "warning", "-n", "14", "--no-pager", "-o", "short").splitlines()
+    out += [("  " + l[:w - 2]) for l in logs] or [DIM + "  none" + R]
+    return out
+
+
+PAGES = [page, lambda s, width, trigger="": detail_page(s, width)]
+HELP = "power: screen on/off, hold 3 s: shut down   vol+/vol-: page   both held 3 s: reboot"
+
+
+class Screen:
+    def __init__(self):
+        self.tty = open(cfg["TTY"], "w")
+        self.lit = True
+        self.lit_since = time.monotonic()
+        self.page = 0
+        self.tty.write("\033[?25l\033[2J")
+        set_brightness(cfg["BRIGHTNESS"])
+
+    def size(self):
+        try:
+            return os.get_terminal_size(self.tty.fileno())
+        except OSError:
+            return os.terminal_size((90, 100))
+
+    def draw(self, lines):
+        shift = (int(time.time() // 60) % 4) if cfg["SHIFT"] else 0      # burn-in: move a little
+        buf = "\033[H\033[2J" + "\n" * (2 + shift)
+        buf += "".join(" " * (1 + shift % 2) + l + "\033[K\n\n" for l in lines)
+        self.tty.write(buf)
+        self.tty.flush()
+
+    def banner(self, text, color=YEL):
+        cols, rows = self.size()
+        self.tty.write("\033[%d;1H\033[2K\033[%d;1H\033[2K %s%s%s\033[%d;1H\033[2K" % (
+            rows // 2 - 1, rows // 2, B + color, text, R, rows // 2 + 1))
+        self.tty.flush()
+
+    def on(self):
+        if not self.lit:
+            set_brightness(cfg["BRIGHTNESS"])
+        self.lit, self.lit_since = True, time.monotonic()
+
+    def off(self):
+        self.tty.write("\033[2J")
+        self.tty.flush()
+        set_brightness(0)
+        self.lit = False
+
+
+def act(what, *cmd):
+    print("ACTION: " + what + (" (dry run, not done)" if DRY else ""), flush=True)
+    if not DRY:
+        subprocess.call(cmd)
+
+
+def run():
+    s = Sampler()
+    keys = key_devices()
+    scr = Screen()
+    print("started on %s; trigger: %s; button devices: %d%s" % (
+        cfg["TTY"], ensure_trigger(), len(keys), " (dry run)" if DRY else ""), flush=True)
+    down = {}                    # key code -> time it went down
+    fired = False                # a hold action already ran for the current press
+    woke = False                 # this press only woke the screen
+    next_draw = 0
+    while True:
+        now = time.monotonic()
+        if now >= next_draw:
+            t = ensure_trigger()
+            if t.startswith("re-enabled"):
+                print("frame trigger was off: " + t, flush=True)
+            if scr.lit and not down:
+                lines = PAGES[scr.page](s, scr.size().columns, t)
+                scr.draw(lines + ["", DIM + HELP + "   page %d/%d" % (scr.page + 1, len(PAGES)) + R])
+                if cfg["SCREEN_SECONDS"] and now - scr.lit_since >= cfg["SCREEN_SECONDS"]:
+                    scr.off()
+            next_draw = now + cfg["REFRESH"]
+
+        # a hold in progress: count down on the screen, act when it completes
+        both = KEY_VOLUP in down and KEY_VOLDOWN in down
+        hold = None
+        if both:
+            hold = ("REBOOT", max(down[KEY_VOLUP], down[KEY_VOLDOWN]))
+        elif KEY_POWER in down:
+            hold = ("SHUT DOWN", down[KEY_POWER])
+        if hold and not fired:
+            held = now - hold[1]
+            if held >= HOLD_SECONDS:
+                fired = True
+                scr.on()
+                scr.banner("%s NOW" % hold[0], RED)
+                if hold[0] == "REBOOT":
+                    act("both volume keys held: rebooting", "sh", "-c", "sync; systemctl reboot")
+                else:
+                    act("power key held: powering off", "sh", "-c", "sync; systemctl poweroff")
+            elif held >= 0.7:
+                scr.on()
+                scr.banner("%s in %d ...  release to cancel" % (hold[0], HOLD_SECONDS - int(held)))
+
+        ready, _, _ = select.select(keys, [], [], 0.2 if down else max(0.0, min(1.0, next_draw - now)))
+        for fd in ready:
+            try:
+                data = os.read(fd, EVENT.size * 32)
+            except OSError:
+                continue
+            for o in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, etype, code, value = EVENT.unpack_from(data, o)
+                if etype != EV_KEY or code not in (KEY_POWER, KEY_VOLUP, KEY_VOLDOWN) or value == 2:
+                    continue
+                t = time.monotonic()
+                if value == 1:                                   # pressed
+                    if not down:
+                        fired, woke = False, not scr.lit
+                    down[code] = t
+                    if not scr.lit:
+                        scr.on()
+                    next_draw = 0 if woke else next_draw
+                elif code in down:                               # released
+                    start = down.pop(code)
+                    short = t - start < 0.7 and not fired and not down
+                    if short and not woke:
+                        if code == KEY_POWER:
+                            scr.off()
+                        else:
+                            scr.page = (scr.page + (1 if code == KEY_VOLUP else -1)) % len(PAGES)
+                            scr.lit_since = t
+                    if not down:
+                        next_draw = 0                            # redraw (also clears a countdown)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "once"
+    load_conf()
+    if cmd == "run":
+        run()
+    elif cmd == "once":
+        s = Sampler(); s.cpu_busy(); time.sleep(0.5)
+        print("\n".join(page(s, min(shutil.get_terminal_size((90, 40)).columns, 100))))
+    elif cmd == "trigger":
+        print(ensure_trigger())
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

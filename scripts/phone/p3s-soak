@@ -1,0 +1,22 @@
+#!/bin/sh
+# Soak test, runs ON THE PHONE as root: load every core and the disk for N minutes and log
+# temperatures, frequencies, cooling states and battery every 10 s.
+#   p3s-soak [minutes] [csv]      (defaults: 30, /var/log/p3s-soak.csv)
+# Start it detached: systemd-run --unit p3s-soak /usr/sbin/p3s-soak 30
+MIN="${1:-30}"; CSV="${2:-/var/log/p3s-soak.csv}"; END=$(( $(date +%s) + MIN * 60 ))
+T=/sys/class/thermal; C=/sys/devices/system/cpu/cpufreq; B=/sys/class/power_supply/max170xx_battery
+zone() { for z in $T/thermal_zone*; do [ "$(cat $z/type)" = "$1" ] && echo $(( $(cat $z/temp) / 1000 )) && return; done; echo -1; }
+for c in $(seq 0 $(( $(nproc) - 1 ))); do
+  taskset -c "$c" sh -c "while [ \$(date +%s) -lt $END ]; do i=0; while [ \$i -lt 200000 ]; do i=\$((i+1)); done; done" &
+done
+( while [ "$(date +%s)" -lt "$END" ]; do
+    dd if=/dev/urandom of=/var/tmp/p3s-soak.bin bs=1M count=256 conv=fsync status=none
+    sha256sum /var/tmp/p3s-soak.bin > /dev/null; rm -f /var/tmp/p3s-soak.bin; sleep 5
+  done ) &
+echo "time,big,mid,little,g3d,batt_c,f_little,f_mid,f_big,cool,capacity,batt_ma,load1" > "$CSV"
+while [ "$(date +%s)" -lt "$END" ]; do
+  echo "$(date +%H:%M:%S),$(zone big-thermal),$(zone mid-thermal),$(zone little-thermal),$(zone g3d-thermal),$(( $(cat $B/temp) / 10 )),$(cat $C/policy0/scaling_cur_freq),$(cat $C/policy4/scaling_cur_freq),$(cat $C/policy7/scaling_cur_freq),$(cat $T/cooling_device*/cur_state | tr '\n' '/'),$(cat $B/capacity),$(( $(cat $B/current_now) / 1000 )),$(cut -d' ' -f1 /proc/loadavg)" >> "$CSV"
+  sleep 10
+done
+wait
+echo "done" >> "$CSV"

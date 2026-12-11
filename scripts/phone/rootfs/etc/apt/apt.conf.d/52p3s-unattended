@@ -1,0 +1,5 @@
+// Security updates install by themselves. Never reboot automatically: the kernel is not an apt
+// package on this phone (it lives in the boot partition), so updates do not need one.
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";

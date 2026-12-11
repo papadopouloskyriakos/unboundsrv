@@ -1,0 +1,5 @@
+# /etc/default/p3s-charge-limit: battery window in percent for p3s-charge-limit.service
+HIGH=80
+LOW=75
+# Float voltage (mV) held once HIGH is reached; steps of 50 mV. 4150 lets the battery rest near 80 %.
+HOLD_MV=4150

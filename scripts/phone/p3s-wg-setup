@@ -1,0 +1,38 @@
+#!/bin/sh
+# Create the WireGuard server config (wg0, 10.77.0.1/24, UDP 51820) and one client config, then
+# start it. Runs ON THE PHONE as root, once; keys are generated here and never leave the phone
+# unless you copy the client file. Does nothing if /etc/wireguard/wg0.conf already exists.
+set -e
+umask 077
+mkdir -p /etc/wireguard/clients
+cd /etc/wireguard
+if [ ! -f wg0.conf ]; then
+  wg genkey > server.key; wg pubkey < server.key > server.pub
+  wg genkey > clients/client1.key; wg pubkey < clients/client1.key > clients/client1.pub
+  cat > wg0.conf <<C
+# unbound: WireGuard server. Clients get 10.77.0.x; add one [Peer] block per client.
+[Interface]
+Address = 10.77.0.1/24
+ListenPort = 51820
+PrivateKey = $(cat server.key)
+
+[Peer]
+# client1 (config: /etc/wireguard/clients/client1.conf)
+PublicKey = $(cat clients/client1.pub)
+AllowedIPs = 10.77.0.2/32
+C
+  cat > clients/client1.conf <<C
+# Import on the client. Replace ENDPOINT with the address the server is reachable at.
+[Interface]
+Address = 10.77.0.2/24
+PrivateKey = $(cat clients/client1.key)
+
+[Peer]
+PublicKey = $(cat server.pub)
+Endpoint = ENDPOINT:51820
+AllowedIPs = 10.77.0.0/24
+PersistentKeepalive = 25
+C
+fi
+systemctl enable --now wg-quick@wg0
+wg show wg0 | grep -E "interface|listening|peer"
