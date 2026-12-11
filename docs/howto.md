@@ -5,7 +5,7 @@ to a headless Ubuntu 26.04 LTS server on a mainline 7.3 kernel: SSH, Wi-Fi, giga
 through a USB-C dock, Docker, WireGuard, a charge limit, thermal throttling and two watchdogs.
 
 Why bother: a Raspberry Pi 5 with 16 GB of RAM, fast storage, a power supply, a case and a
-battery backup costs well over 500 USD in late 2026, and a used S21 Ultra has all of it built in.
+battery backup costs well over 500 EUR in late 2026, and a used S21 Ultra has all of it built in.
 
 Everything here was done on one phone in December 2026. Where a step was not verified it says so.
 Read the whole guide once before starting.
