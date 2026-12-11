@@ -207,6 +207,11 @@ if [ -s "$UWBFW/libsr100t_prod_fw.bin" ] && [ -s "$UWBFW/libuwb-nxp.conf" ]; the
   install -D -m644 "$UWBFW/libsr100t_prod_fw.bin" "$R/usr/lib/firmware/uwb/libsr100t_prod_fw.bin"
   install -m644 "$UWBFW/libuwb-nxp.conf" "$R/usr/lib/firmware/uwb/libuwb-nxp.conf"
 else echo "note: $UWBFW has no UWB firmware; p3s-uwb will not work until it is added" >&2; fi
+# TBS5530 USB TV tuner (optional): firmware from TBS's own package, if it was downloaded
+TBSFW="${TBS_FW:-$BASE/firmware/tbs}"
+if [ -s "$TBSFW/dvb-usb-id5530.fw" ] && [ -s "$TBSFW/dvb-demod-m88rs6060.fw" ]; then
+  install -m644 "$TBSFW/dvb-usb-id5530.fw" "$TBSFW/dvb-demod-m88rs6060.fw" "$R/usr/lib/firmware/"
+else echo "note: $TBSFW has no tuner firmware; a TBS5530 will not start until it is added" >&2; fi
 mkdir -p "$R/usr/lib/firmware/rtl_nic"
 if [ -s /lib/firmware/rtl_nic/rtl8153a-4.fw.zst ]; then
   zstd -dqf /lib/firmware/rtl_nic/rtl8153a-4.fw.zst -o "$R/usr/lib/firmware/rtl_nic/rtl8153a-4.fw"

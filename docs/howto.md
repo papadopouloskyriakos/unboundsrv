@@ -199,6 +199,16 @@ The UWB chip (NXP SR100T) needs Samsung's firmware at every power-up. From the s
 `vendor.img`, copy `firmware/uwb/libsr100t_prod_fw.bin` and `etc/libuwb-nxp.conf` to
 `~/unbound/firmware/stock/uwb-fw/`. Skip this and everything else still works.
 
+### TV tuner firmware (optional)
+
+For a TBS5530 USB tuner, download TBS's firmware package and keep two files from it:
+
+```sh
+mkdir -p ~/unbound/firmware/tbs && cd ~/unbound/firmware/tbs
+curl -LO https://www.tbsdtv.com/download/document/linux/tbs-tuner-firmwares_v1.0.tar.bz2
+tar -xjf tbs-tuner-firmwares_v1.0.tar.bz2 ./dvb-usb-id5530.fw ./dvb-demod-m88rs6060.fw
+```
+
 ## 4. Build the kernel and the boot image
 
 The kernel is the mainline port by omnipha, pinned to the commit this guide was tested with, plus
@@ -413,6 +423,36 @@ version and network queries, can be restarted, and comes up through the service 
 reboot. **Not tested: anything that needs a SIM** (registration, mobile data, SMS, calls).
 The stack was written against one Australian carrier; others may need changes, calls need
 audio, which this kernel does not have, and emergency calls are not supported.
+
+### Satellite TV tuner (TBS5530)
+
+The phone cannot show video itself (no video output, no audio), but it can receive channels
+from a USB tuner and serve them to the home network, like an IPTV provider. Players: a TV
+app, Kodi, VLC.
+
+- Driver: `modules/tbs5530/` (TBS's own driver, three modules; see its README) on top of the
+  kernel's DVB support, which `kernel-config-unbound.sh` builds as modules. It loads by
+  itself when the tuner is plugged in and needs the two firmware files from step 3.
+- `/etc/udev/rules.d/70-p3s-dvb.rules` lets a container open the tuner.
+- Server: Tvheadend in Docker.
+
+```sh
+sudo mkdir -p /srv/tvheadend/config /srv/tvheadend/recordings
+sudo chown -R 1000:1000 /srv/tvheadend
+sudo docker run -d --name tvheadend --restart unless-stopped --network host \
+  -e PUID=1000 -e PGID=1000 -e TZ=Etc/UTC \
+  -v /srv/tvheadend/config:/config -v /srv/tvheadend/recordings:/recordings \
+  -v /dev/dvb:/dev/dvb --device-cgroup-rule='c 212:* rmw' \
+  lscr.io/linuxserver/tvheadend:latest
+```
+
+Set `TZ` to your own time zone. Then open `http://<phone>:9981` and follow its wizard; **set an administrator password
+there**, until then anyone on the network can change the settings. Power the tuner from its
+own adapter, not from the dock.
+
+Tested so far: the driver builds and loads, Tvheadend starts and its web page answers.
+**Not tested: the tuner itself** (recognition, firmware load, a channel scan, a stream).
+One tuner receives one transponder at a time.
 
 ### Buttons
 

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0
+# TBS5530 USB tuner: USB bridge + the two demodulator/tuner drivers it uses.
+obj-m += dvb-usb-tbs5530.o cxd2878.o m88rs6060.o
+dvb-usb-tbs5530-y := tbs5530.o
+ccflags-y += -I$(srctree)/drivers/media/usb/dvb-usb -I$(srctree)/drivers/media/dvb-frontends -I$(src) -I$(src)/compat
+# the headers only declare the attach functions when these are set (they are Kconfig symbols in the TBS tree)
+ccflags-y += -DCONFIG_DVB_CXD2878_MODULE=1 -DCONFIG_DVB_M88RS6060_MODULE=1 -include $(src)/compat/tbs_compat.h

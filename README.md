@@ -30,6 +30,7 @@ instead of buying new hardware.
 | Bluetooth | BCM4389 over UART, BlueZ; classic and LE scan tested |
 | Storage | UFS 3.1 at HS-Gear 3: about 740 MB/s read, 480 MB/s write, 130,000 random 4k reads per second |
 | UWB | NXP SR100T: firmware loads, ranging session runs (`p3s-uwb`); no distance measured against a second device yet |
+| Satellite TV tuner | TBS5530 over USB: driver builds and loads, Tvheadend runs in Docker; not yet tested with the tuner plugged in |
 | Mobile modem | Shannon S5123: boots with the stock firmware and answers (`p3s-modem`, module `p3s-cpif`); registration, data, SMS and calls not tested yet (no SIM) |
 | Clock | the power chip's real-time clock sets the time at boot, before any network |
 | Thermal | 7 sensors, throttling from 70 C |
@@ -46,6 +47,7 @@ Not working under Linux: cameras, GPU acceleration, audio (so no calls), video o
 - `patches/`: four kernel patches on top of the mainline port (USB3 host, thermal + cpufreq, hardware watchdog, real-time clock)
 - `modules/p3s-poweroff/`: kernel module that makes power-off stay off
 - `modules/p3s-cpif/`: Samsung's modem interface driver, ported as an out-of-tree module
+- `modules/tbs5530/`: TBS's driver for the TBS5530 USB TV tuner, adapted to build against this kernel
 - `scripts/build-rescue.sh`: kernel + rescue initramfs -> `boot.img`
 - `scripts/build-rootfs.sh`: Ubuntu 26.04 arm64 root filesystem image
 - `scripts/kernel-config-unbound.sh`: kernel options on top of the port's defconfig

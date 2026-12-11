@@ -1,0 +1,2 @@
+# Digital TV tuners: let a container (Tvheadend) open the device nodes.
+SUBSYSTEM=="dvb", MODE="0666"

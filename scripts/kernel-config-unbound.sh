@@ -51,3 +51,7 @@ C=("$SRC/scripts/config" --file "$KB/.config")
   -e RTC_DRV_S2MPS23_ACPM
 # SPI over GPIO lines (for the UWB chip)
 "${C[@]}" -e SPI -e SPI_MASTER -m SPI_BITBANG -m SPI_GPIO -m SPI_SPIDEV
+# digital TV tuners over USB (modules only; the kernel image does not change)
+"${C[@]}" -m MEDIA_SUPPORT -e MEDIA_SUPPORT_FILTER -e MEDIA_DIGITAL_TV_SUPPORT -e MEDIA_USB_SUPPORT \
+  -d MEDIA_CAMERA_SUPPORT -d MEDIA_ANALOG_TV_SUPPORT -d MEDIA_RADIO_SUPPORT -d MEDIA_SDR_SUPPORT \
+  -d MEDIA_PLATFORM_SUPPORT -d MEDIA_TEST_SUPPORT -m DVB_CORE -e DVB_NET -m RC_CORE -m DVB_USB
