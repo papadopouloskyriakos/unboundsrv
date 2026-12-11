@@ -87,7 +87,7 @@ rm -f "$R/usr/lib/modules/$KREL/build" "$R/usr/lib/modules/$KREL/source"
 # out-of-tree modules from the repo's modules/ (copy: $EXTRA_MODULES), e.g. p3s-poweroff
 for m in "$EXTRA_MODULES"/*/; do
   [ -f "$m/Makefile" ] || continue
-  mb="$(mktemp -d)"; cp "$m"/*.c "$m/Makefile" "$mb/"
+  mb="$(mktemp -d)"; cp -r "$m"/. "$mb/"
   make -s -C "$SRC" O="$KB" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M="$mb" modules > /dev/null
   for ko in "$mb"/*.ko; do
     aarch64-linux-gnu-strip --strip-debug "$ko"
