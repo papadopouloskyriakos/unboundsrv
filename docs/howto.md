@@ -366,7 +366,10 @@ sudo p3s-charge-limit status
 - **WireGuard:** `sudo p3s-wg-setup` creates the server (`wg0`, 10.77.0.1/24, UDP 51820) and one
   client file, `/etc/wireguard/clients/client1.conf`. Replace `ENDPOINT` in it with your public
   address and forward the UDP port on your router.
-- **Docker** is installed and enabled: `sudo docker run --rm hello-world`.
+- **Docker** is installed and enabled: `sudo docker run --rm hello-world`. Docker stops the
+  containers itself at shutdown (`live-restore` is off in `/etc/docker/daemon.json`). With it
+  on, a container that is slow to exit (Tvheadend was one) was still running at the very end of
+  a reboot, and the phone hung until the hardware watchdog reset it, about 90 s later.
 - **Backups:** none are configured. This project gets the hardware working and stops at a
   stock Ubuntu server; back it up the way you back up any other Ubuntu machine.
 - **Firewall:** none is configured. Add one (nftables is installed) before exposing the phone to
@@ -450,7 +453,8 @@ Set `TZ` to your own time zone. Then open `http://<phone>:9981` and follow its w
 there**, until then anyone on the network can change the settings. Power the tuner from its
 own adapter, not from the dock.
 
-Tested so far: the driver builds and loads, Tvheadend starts and its web page answers.
+Tested so far: the driver builds and loads, Tvheadend starts, its web page answers, and it
+comes back after a reboot (45 s, tuner modules loaded).
 **Not tested: the tuner itself** (recognition, firmware load, a channel scan, a stream).
 One tuner receives one transponder at a time.
 
