@@ -397,7 +397,8 @@ The phone's own modem runs under this kernel. Three pieces are needed:
 1. The kernel module `p3s_cpif` (`modules/p3s-cpif/`, a port of Samsung's modem interface
    driver; built into the image with the other modules).
 2. The userspace stack [s21-modem](https://github.com/PhialsBasement/s21-modem) (third party,
-   GPL): `sudo git clone https://github.com/PhialsBasement/s21-modem /opt/s21-modem`. Read it
+   GPL): `sudo apt update && sudo apt install git`, then
+   `sudo git clone https://github.com/PhialsBasement/s21-modem /opt/s21-modem`. Read it
    before you run it. Only its `src/` scripts are used; its OpenRC services are replaced by
    `p3s-modem.service`.
 3. A copy of the modem's calibration file: `sudo p3s-modem nv-copy`. It mounts the `efs`

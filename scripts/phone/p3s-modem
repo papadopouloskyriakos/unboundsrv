@@ -33,6 +33,8 @@ nv_copy() {
 	umount "$mnt"; rmdir "$mnt"
 	[ $ok = 1 ] || die "nv_data.bin not found in EFS"
 	cp -p "$NVDIR/pristine/nv_data.bin" "$NVDIR/pristine/nv_data.bin.md5" "$NVDIR/"
+	# the files keep Android's owner id, which is an ordinary user here
+	chown -R root:root "$NVDIR"; chmod 600 "$NVDIR"/nv_data.bin* "$NVDIR"/pristine/nv_data.bin*
 	chmod -R go-rwx "$NVDIR"
 	echo "copied to $NVDIR (working copy) and $NVDIR/pristine (untouched copy)"
 }
