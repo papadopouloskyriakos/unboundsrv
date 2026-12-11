@@ -182,6 +182,7 @@ install -m755 "$PHONE_FILES/p3s-watchdog" "$PHONE_FILES/p3s-wg-setup" "$PHONE_FI
   "$PHONE_FILES/p3s-status-screen" "$R/usr/sbin/"
 install -D -m755 "$PHONE_FILES/p3s-nettest" "$R/usr/local/bin/p3s-nettest"
 install -D -m755 "$PHONE_FILES/p3s-uwb" "$R/usr/sbin/p3s-uwb"
+install -D -m755 "$PHONE_FILES/p3s-modem" "$R/usr/sbin/p3s-modem"
 
 echo "== firmware: Wi-Fi (BCM4389 C1 pair from the stock firmware) and the RTL8153 dock Ethernet"
 FW="${WIFI_FW:-$BASE/firmware/stock/wifi-fw}"

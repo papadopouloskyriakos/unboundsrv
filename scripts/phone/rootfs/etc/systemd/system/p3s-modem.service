@@ -1,0 +1,14 @@
+[Unit]
+Description=Mobile modem (Shannon S5123): driver, boot, IPC daemon
+After=local-fs.target
+ConditionPathExists=/var/lib/p3s-modem/nv_data.bin
+ConditionPathExists=/opt/s21-modem/src/cpboot.py
+
+[Service]
+ExecStart=/usr/sbin/p3s-modem run
+Restart=always
+RestartSec=5
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

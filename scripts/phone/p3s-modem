@@ -1,0 +1,99 @@
+#!/bin/sh
+# p3s-modem: run the phone's own modem (Shannon S5123) under this kernel.
+#
+#   p3s-modem nv-copy   copy the modem's calibration file out of EFS (once; EFS is mounted
+#                       read-only and never written)
+#   p3s-modem run       load the driver, boot the modem, serve it (what p3s-modem.service runs)
+#   p3s-modem status    one line: driver, modem state, firmware, SIM
+#
+# Needs the userspace stack from https://github.com/PhialsBasement/s21-modem in $STACK
+# (default /opt/s21-modem) and the kernel module p3s_cpif.
+set -u
+STACK="${STACK:-/opt/s21-modem}"
+NVDIR="${NVDIR:-/var/lib/p3s-modem}"
+NV="$NVDIR/nv_data.bin"
+LOG="${LOG:-/var/log/p3s-modem}"
+SLOT="${SLOT:-0}"
+STATE=/sys/devices/platform/cpif/modem_state
+[ -r /etc/default/p3s-modem ] && . /etc/default/p3s-modem
+
+die() { echo "p3s-modem: $*" >&2; exit 1; }
+
+nv_copy() {
+	[ -e "$NV" ] && die "$NV exists already; remove it yourself if you really want a fresh copy"
+	efs=$(readlink -f /dev/disk/by-partlabel/efs) || die "no efs partition"
+	mnt=$(mktemp -d)
+	blockdev --setro "$efs"
+	mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$efs" "$mnt" || die "cannot mount $efs read-only"
+	install -d -m700 "$NVDIR" "$NVDIR/pristine"
+	ok=1
+	for f in nv_data.bin nv_data.bin.md5; do
+		cp -p "$mnt/$f" "$NVDIR/pristine/" || ok=0
+	done
+	umount "$mnt"; rmdir "$mnt"
+	[ $ok = 1 ] || die "nv_data.bin not found in EFS"
+	cp -p "$NVDIR/pristine/nv_data.bin" "$NVDIR/pristine/nv_data.bin.md5" "$NVDIR/"
+	chmod -R go-rwx "$NVDIR"
+	echo "copied to $NVDIR (working copy) and $NVDIR/pristine (untouched copy)"
+}
+
+power_off() {	# IOCTL_POWER_OFF: the modem's power domain goes down
+	python3 -c 'import fcntl, os; fd = os.open("/dev/umts_boot0", os.O_RDWR); fcntl.ioctl(fd, 0x6F20)' \
+		&& echo "modem powered off"
+}
+
+run() {
+	[ -s "$NV" ] || die "no $NV: run 'p3s-modem nv-copy' first"
+	[ -r "$STACK/src/cpboot.py" ] || die "no modem stack in $STACK"
+	mkdir -p "$LOG"
+	[ -e /dev/umts_boot0 ] || modprobe p3s_cpif || die "cannot load p3s_cpif"
+	cd "$STACK/src" || exit 1
+	rfsd='' modemd=''
+	trap 'kill $modemd $rfsd 2>/dev/null; wait; power_off; exit 0' TERM INT
+	python3 -u rfsd.py --nv "$NV" >> "$LOG/rfsd.log" 2>&1 &
+	rfsd=$!
+	if ! python3 -u cpboot.py --nv "$NV" > "$LOG/cpboot.log" 2>&1; then
+		kill $rfsd; wait
+		die "modem boot failed, see $LOG/cpboot.log"
+	fi
+	# the modem resets itself unless its IPC channel is opened within a few seconds
+	rm -f "/run/modemd.umts_ipc$SLOT.sock"
+	python3 -u modemd.py --dev "/dev/umts_ipc$SLOT" >> "$LOG/modemd.log" 2>&1 &
+	modemd=$!
+	echo "modem $(cat $STATE)"
+	if [ "${RADIO_ON:-1}" = 1 ]; then
+		i=0; while [ ! -S "/run/modemd.umts_ipc$SLOT.sock" ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+		python3 -u radio_on.py --slot "$SLOT" > "$LOG/radio_on.log" 2>&1
+		tail -1 "$LOG/radio_on.log"
+	fi
+	wait $modemd
+	echo "modemd ended; the service restarts the modem"
+	kill $rfsd 2>/dev/null; wait
+	exit 1
+}
+
+status() {
+	[ -r $STATE ] || { echo "driver not loaded"; exit 1; }
+	printf 'modem %s' "$(cat $STATE)"
+	[ -S "/run/modemd.umts_ipc$SLOT.sock" ] && PYTHONPATH="$STACK/src" python3 - "$SLOT" <<'PY'
+import sys, ril4
+r = ril4.Ril4.open_slot(int(sys.argv[1]))
+try:
+    v = r.get_version() or {}
+    net = r.get_serving_network() or {}
+    sim = "present" if r.get_imsi() else "none or not ready"
+    plmn = net.get("plmn")
+    print(", firmware %s, SIM %s, network %s" % (v.get("revision", "?"), sim,
+          plmn if plmn and plmn != "000000" else "not registered"), end="")
+finally:
+    r.close()
+PY
+	echo
+}
+
+case "${1:-}" in
+nv-copy) nv_copy ;;
+run) run ;;
+status) status ;;
+*) sed -n '2,9p' "$0" | cut -c3-; exit 2 ;;
+esac

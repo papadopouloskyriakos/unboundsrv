@@ -383,6 +383,29 @@ Tested so far: firmware download, configuration, and a session that transmits an
 device.** The partner must run the same FiRa settings (see `p3s-uwb range --help`).
 UWB is a radio; check what your country allows before changing the channel.
 
+### Mobile modem
+
+The phone's own modem runs under this kernel. Three pieces are needed:
+
+1. The kernel module `p3s_cpif` (`modules/p3s-cpif/`, a port of Samsung's modem interface
+   driver; built into the image with the other modules).
+2. The userspace stack [s21-modem](https://github.com/PhialsBasement/s21-modem) (third party,
+   GPL): `sudo git clone https://github.com/PhialsBasement/s21-modem /opt/s21-modem`. Read it
+   before you run it. Only its `src/` scripts are used; its OpenRC services are replaced by
+   `p3s-modem.service`.
+3. A copy of the modem's calibration file: `sudo p3s-modem nv-copy`. It mounts the `efs`
+   partition read-only, copies `nv_data.bin` to `/var/lib/p3s-modem/` and unmounts it. The
+   file holds the phone's identity; keep it on the phone. Nothing is ever written to `efs`,
+   and the modem firmware is read from the `radio` partition, never written.
+
+Then `sudo systemctl enable --now p3s-modem` and `sudo p3s-modem status`.
+
+Tested so far: the modem boots with the stock firmware (about 2 s), stays online, answers
+version and network queries, can be restarted, and comes up through the service after a
+reboot. **Not tested: anything that needs a SIM** (registration, mobile data, SMS, calls).
+The stack was written against one Australian carrier; others may need changes, calls need
+audio, which this kernel does not have, and emergency calls are not supported.
+
 ### Buttons
 
 | Button | Action |
