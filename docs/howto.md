@@ -165,13 +165,14 @@ sha256sum *.img > SHA256SUMS
 ### Wi-Fi firmware
 
 The Wi-Fi chip needs Samsung's firmware files from the `vendor` partition (`/vendor/etc/wifi/`).
-Two ways to get them:
+How to get them:
 
-- **From the running phone, before you leave Android** (simplest): `adb pull /vendor/etc/wifi ~/unbound/firmware/stock/wifi-fw`.
-  Not verified on this project; if `adb` is refused read access, use the second way.
-- **From the firmware archive** (used here): decompress `super.img.lz4`, convert it with
+- **From the firmware archive** (the way used here): decompress `super.img.lz4`, convert it with
   `simg2img`, split it with `lpunpack` (from AOSP, or any "lpunpack" build you trust), mount
   `vendor.img` read-only (it is ext4) and copy `etc/wifi/*` to `~/unbound/firmware/stock/wifi-fw/`.
+- **A shortcut worth one minute, not tested here:** while the phone still runs Android,
+  `adb pull /vendor/etc/wifi ~/unbound/firmware/stock/wifi-fw`. If Android refuses read access,
+  use the way above.
 
 The build needs these three files in that directory (names as Samsung ships them):
 `bcmdhd_sta.bin_c1`, `nvram.txt_ES40_semco_c1`, `bcmdhd_clm.blob`. They fit the `BCM4389` C1 chip
