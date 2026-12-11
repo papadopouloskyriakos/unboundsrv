@@ -47,6 +47,32 @@ Read the whole guide once before starting.
 The phone used here ran firmware `G998BXXSIHYK1` (Android 15, One UI 7). **Do not update to One
 UI 8 first**: Samsung removed bootloader unlocking in it. Decline any OTA.
 
+### Buying a phone for this
+
+A used SM-G998B in good condition is not needed. What matters:
+
+- **Firmware One UI 7 or older.** One UI 8 removed bootloader unlocking for good. A phone
+  plugged into a PC answers `AT+DEVCONINFO` on its serial port (`/dev/ttyACM0`) with its firmware
+  version, without the screen and without USB debugging (this is how the phone used here was
+  identified).
+- **No account lock** (the previous owner's Google or Samsung account removed) and not
+  carrier-locked.
+- **It boots and charges.**
+
+A **cracked screen that still shows a picture and reacts to touch** is the bargain: every step
+in this guide works, and the server does not need the screen afterwards. A worn battery is fine
+too; the charge limit keeps it useful as a short backup supply.
+
+A **dead screen** is a gamble. The screen is needed twice, both times in Android: to switch on
+OEM unlocking, and after the unlock wipe to finish setup and go online once. Under Android this
+phone supports a monitor over USB-C (it is what DeX uses) and a USB mouse and keyboard, so a
+dock with HDMI may get you through. This was **not tested here**, and it is not known whether
+the monitor output works during the first-time setup wizard. The unlock itself in download mode
+uses only the volume keys.
+
+A **bare mainboard** is not a starting point: the USB-C port, the buttons and the antennas are
+separate parts, the board expects a battery, and none of it was tried.
+
 ### What you need
 
 - A Linux PC, x86_64. Ubuntu 24.04 was used; about 40 GB free disk.
@@ -312,6 +338,27 @@ sudo p3s-charge-limit status
 - **Firewall:** none is configured. Add one (nftables is installed) before exposing the phone to
   networks you do not trust.
 
+### Backups
+
+`p3s-backup` runs every night at about 03:30 and archives `/etc`, the home directories,
+`/usr/local`, Docker volumes and lists of installed packages and containers into
+`/var/backups/p3s/` (the last 7 are kept). The system itself is not archived; it is rebuilt from
+this repository.
+
+**Until you set a destination the archives exist only on the phone**, which protects against
+mistakes but not against losing the phone. For a real backup, on the phone:
+
+```sh
+sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/p3s-backup     # then authorise the .pub on the other machine
+sudoedit /etc/default/p3s-backup                              # REMOTE="user@host:/path/for/backups"
+sudo p3s-backup run && sudo p3s-backup status
+```
+
+The archives contain secrets (`/etc/shadow`, SSH host keys, the Wi-Fi password); they are
+readable by root only, so choose the destination accordingly. WireGuard's private keys are left
+out unless you set `INCLUDE_WIREGUARD=1`. Restore single files with
+`sudo tar -xzf <archive> -C / etc/some/file`.
+
 ### What runs on the phone
 
 | Piece | What it does | Settings |
@@ -322,6 +369,7 @@ sudo p3s-charge-limit status
 | Hardware watchdog | Resets the phone if the kernel or systemd hangs for 30 s | `/etc/systemd/system.conf.d/10-p3s-watchdog.conf` |
 | `p3s_poweroff` module | Makes power-off stay off (see Known problems for why it is needed) | `/etc/modprobe.d/p3s-poweroff.conf` |
 | `p3s-status-screen` | Status page on the display, screen off after 5 min, button handling | `/etc/default/p3s-status-screen` |
+| `p3s-backup` | Nightly archive of configuration and data, optionally sent to another machine | `/etc/default/p3s-backup` |
 | `p3s-soak [minutes]` | Load test: all cores plus disk writes, logs temperatures | |
 
 ### Buttons

@@ -84,6 +84,15 @@ for m in drivers/phy/samsung/phy-exynos-ufs.ko drivers/ufs/core/ufshcd-core.ko \
   aarch64-linux-gnu-strip --strip-debug "$R/lib/modules/p3s/$(basename "$m")"
 done
 
+# The r8152 driver is built in and asks for this file about 2 s into boot, before userdata is
+# mounted, so a dock that is attached at boot only gets it from here. Optional: the adapter works
+# without it. Taken from this machine's linux-firmware package.
+for f in /lib/firmware/rtl_nic/rtl8153a-4.fw; do
+  if [ -s "$f.zst" ]; then mkdir -p "$R/lib/firmware/rtl_nic"; zstd -dqf "$f.zst" -o "$R/lib/firmware/rtl_nic/$(basename "$f")"
+  elif [ -s "$f" ]; then install -D -m644 "$f" "$R/lib/firmware/rtl_nic/$(basename "$f")"
+  else echo "note: $f not on this machine; the dock's network adapter runs without it" >&2; fi
+done
+
 echo "== sanity: the image must be able to run its own /init"
 [ "$(readlink "$R/bin/sh")" = busybox ] && [ -L "$R/bin/mount" ] && [ -L "$R/bin/ip" ] || { echo "busybox applet links missing" >&2; exit 1; }
 qemu-aarch64-static "$R/bin/busybox" sh -n "$R/init"

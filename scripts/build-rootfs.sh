@@ -34,7 +34,7 @@ mmdebstrap --arch=arm64 --variant=minbase --components=main,universe \
   --include=systemd-sysv,systemd-resolved,systemd-timesyncd,udev,dbus,kmod,openssh-server,sudo,\
 network-manager,wpasupplicant,iw,wireless-regdb,iproute2,iputils-ping,netbase,ca-certificates,\
 e2fsprogs,util-linux,procps,less,nano,vim-tiny,curl,htop,usbutils,pciutils,ethtool,lsb-release,\
-locales,tzdata,apt-utils,unattended-upgrades,busybox-static,python3,\
+locales,tzdata,apt-utils,unattended-upgrades,busybox-static,python3,rsync,\
 docker.io,iptables,nftables,apparmor,wireguard-tools,systemd-zram-generator,uhubctl \
   "$SUITE" "$R" \
   "deb $MIRROR $SUITE main universe" \
@@ -181,6 +181,7 @@ cp -r --no-preserve=mode,ownership "$PHONE_FILES/rootfs/etc/." "$R/etc/"
 install -m755 "$PHONE_FILES/p3s-watchdog" "$PHONE_FILES/p3s-wg-setup" "$PHONE_FILES/p3s-gadget-start" \
   "$PHONE_FILES/p3s-status-screen" "$R/usr/sbin/"
 install -D -m755 "$PHONE_FILES/p3s-nettest" "$R/usr/local/bin/p3s-nettest"
+install -D -m755 "$PHONE_FILES/p3s-backup" "$R/usr/sbin/p3s-backup"
 
 echo "== firmware: Wi-Fi (BCM4389 C1 pair from the stock firmware) and the RTL8153 dock Ethernet"
 FW="${WIFI_FW:-$BASE/firmware/stock/wifi-fw}"
@@ -209,7 +210,7 @@ else
   echo "   no WIFI_CONF given: the image has no Wi-Fi profile (add one with nmcli over USB or Ethernet)"
 fi
 chroot "$R" systemctl enable ssh.service ssh-hostkeys.service p3s-gadget.service p3s-wifi.service grow-rootfs.service \
-  p3s-charge-limit.service p3s-watchdog.service p3s-status-screen.service \
+  p3s-charge-limit.service p3s-watchdog.service p3s-status-screen.service p3s-backup.timer \
   docker.service containerd.service apparmor.service \
   NetworkManager.service systemd-timesyncd.service systemd-resolved.service > /dev/null 2>&1
 chroot "$R" systemctl disable NetworkManager-wait-online.service systemd-networkd-wait-online.service > /dev/null 2>&1 || true

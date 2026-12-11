@@ -1,0 +1,66 @@
+#!/bin/sh
+# Daily archive of what makes this server yours: configuration, home directories, Docker volumes,
+# package and container lists. Settings: /etc/default/p3s-backup. Runs ON THE PHONE as root.
+#
+#   p3s-backup run      make an archive now (and send it, if REMOTE is set)
+#   p3s-backup list     show the archives kept on the phone
+#   p3s-backup status   one line: newest archive, size, whether it was sent
+#
+# An archive that only exists on the phone protects against mistakes, not against losing the
+# phone. Set REMOTE to another machine for a real backup. The system itself is not archived:
+# it is rebuilt from the repository (docs/howto.md).
+set -eu
+DEST=/var/backups/p3s
+KEEP=7
+PATHS="/etc /home /root /usr/local /var/lib/docker/volumes"
+EXCLUDE="/home/*/.cache /root/.cache"
+INCLUDE_WIREGUARD=0     # 1 = also archive /etc/wireguard (private keys leave the phone with it)
+REMOTE=""               # user@host:/path  (rsync over SSH with the key below)
+REMOTE_KEY=/root/.ssh/p3s-backup
+[ -r /etc/default/p3s-backup ] && . /etc/default/p3s-backup
+STAMP="$DEST/.last"
+
+case "${1:-run}" in
+list) ls -lh "$DEST"/p3s-backup-*.tar.gz 2>/dev/null || echo "no archives in $DEST"; exit 0;;
+status)
+  n=$(ls -t "$DEST"/p3s-backup-*.tar.gz 2>/dev/null | head -1)
+  [ -n "$n" ] || { echo "no archive yet"; exit 0; }
+  echo "newest=$(basename "$n") size=$(du -h "$n" | cut -f1) $(cat "$STAMP" 2>/dev/null || echo sent=unknown)"; exit 0;;
+run) ;;
+*) echo "usage: p3s-backup run|list|status" >&2; exit 2;;
+esac
+
+umask 077
+mkdir -p "$DEST"
+W=$(mktemp -d /tmp/p3s-backup.XXXXXX); trap 'rm -rf "$W"' EXIT
+mkdir "$W/state"
+dpkg --get-selections > "$W/state/packages.txt"
+systemctl list-unit-files --state=enabled --no-legend > "$W/state/enabled-units.txt" 2>/dev/null || true
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}' > "$W/state/containers.txt"
+  ids=$(docker ps -aq); [ -z "$ids" ] || docker inspect $ids > "$W/state/containers.json"
+fi
+set --
+for e in $EXCLUDE; do set -- "$@" "--exclude=$e"; done
+[ "$INCLUDE_WIREGUARD" = 1 ] || set -- "$@" --exclude=/etc/wireguard
+set -- "$@" "--exclude=$DEST"
+have=""
+for p in $PATHS; do [ -e "$p" ] && have="$have $p"; done
+OUT="$DEST/p3s-backup-$(hostname)-$(date +%Y%m%d-%H%M%S).tar.gz"
+# shellcheck disable=SC2086
+tar -czf "$OUT.part" --warning=no-file-changed --ignore-failed-read "$@" -C "$W" state -C / $have 2>"$W/tar.err" || {
+  rc=$?; [ "$rc" = 1 ] || { cat "$W/tar.err" >&2; rm -f "$OUT.part"; exit "$rc"; }; }
+gzip -t "$OUT.part"; mv "$OUT.part" "$OUT"
+ls -t "$DEST"/p3s-backup-*.tar.gz | tail -n +$((KEEP + 1)) | while read -r old; do rm -f "$old"; done
+echo "archive $(basename "$OUT") $(du -h "$OUT" | cut -f1), $(tar -tzf "$OUT" | wc -l) entries"
+if [ -n "$REMOTE" ]; then
+  if rsync -a --delete -e "ssh -i $REMOTE_KEY -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
+       --include='p3s-backup-*.tar.gz' --exclude='*' "$DEST/" "$REMOTE/"; then
+    echo "sent=yes $(date -Is)" > "$STAMP"; echo "sent to $REMOTE"
+  else
+    echo "sent=FAILED $(date -Is)" > "$STAMP"; echo "sending to $REMOTE failed" >&2; exit 1
+  fi
+else
+  echo "sent=no (REMOTE not set)" > "$STAMP"
+  echo "warning: REMOTE is not set in /etc/default/p3s-backup; this archive exists only on the phone" >&2
+fi
