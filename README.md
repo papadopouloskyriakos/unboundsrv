@@ -7,6 +7,19 @@ gigabit Ethernet through a USB-C dock, and a battery that doubles as a UPS.
 **Start here: [docs/howto.md](docs/howto.md)**, the step-by-step guide from stock Android to a
 running server, including what you lose, what can go wrong and what is not tested.
 
+## Why
+
+In late 2026 a Raspberry Pi 5 with 16 GB of RAM costs
+[385 USD for the bare board](https://www.cnx-software.com/2026/11/03/when-will-this-stop-the-raspberry-pi-5-16gb-sbc-now-sells-for-385/),
+more than three times its launch price, because of the memory shortage. Add a 512 GB NVMe
+drive with its adapter, a power supply, a case and a battery backup, and a comparable small
+server comes to well over 500 USD.
+
+A used S21 Ultra already has all of that in one piece: 8 cores, 12 GB of RAM, 256 or 512 GB of
+fast storage, Wi-Fi, a screen, and a battery that works as a UPS. Many sit in drawers because the
+screen is cracked or Samsung's updates have ended. This project turns one into that server
+instead of buying new hardware.
+
 ## What works
 
 | | |
