@@ -31,7 +31,6 @@ instead of buying new hardware.
 | Battery | held between 75 and 80 % |
 | Safety nets | hardware watchdog, thermal and network watchdog, clean power-off and reboot |
 | Server | key-only SSH, automatic security updates, Docker, WireGuard, compressed swap |
-| Backups | nightly archive of configuration and data, optionally sent to another machine |
 | Screen and buttons | status page; buttons for pages, shutdown and reboot |
 
 Not working under Linux: modem, cameras, GPU acceleration, audio, video output, suspend.

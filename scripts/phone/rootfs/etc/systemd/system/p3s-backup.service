@@ -1,9 +1,0 @@
-[Unit]
-Description=Archive configuration and data (p3s-backup)
-After=network-online.target docker.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/sbin/p3s-backup run
-Nice=10
-IOSchedulingClass=idle

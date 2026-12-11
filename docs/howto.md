@@ -339,29 +339,10 @@ sudo p3s-charge-limit status
   client file, `/etc/wireguard/clients/client1.conf`. Replace `ENDPOINT` in it with your public
   address and forward the UDP port on your router.
 - **Docker** is installed and enabled: `sudo docker run --rm hello-world`.
+- **Backups:** none are configured. This project gets the hardware working and stops at a
+  stock Ubuntu server; back it up the way you back up any other Ubuntu machine.
 - **Firewall:** none is configured. Add one (nftables is installed) before exposing the phone to
   networks you do not trust.
-
-### Backups
-
-`p3s-backup` runs every night at about 03:30 and archives `/etc`, the home directories,
-`/usr/local`, Docker volumes and lists of installed packages and containers into
-`/var/backups/p3s/` (the last 7 are kept). The system itself is not archived; it is rebuilt from
-this repository.
-
-**Until you set a destination the archives exist only on the phone**, which protects against
-mistakes but not against losing the phone. For a real backup, on the phone:
-
-```sh
-sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/p3s-backup     # then authorise the .pub on the other machine
-sudoedit /etc/default/p3s-backup                              # REMOTE="user@host:/path/for/backups"
-sudo p3s-backup run && sudo p3s-backup status
-```
-
-The archives contain secrets (`/etc/shadow`, SSH host keys, the Wi-Fi password); they are
-readable by root only, so choose the destination accordingly. WireGuard's private keys are left
-out unless you set `INCLUDE_WIREGUARD=1`. Restore single files with
-`sudo tar -xzf <archive> -C / etc/some/file`.
 
 ### What runs on the phone
 
@@ -373,7 +354,6 @@ out unless you set `INCLUDE_WIREGUARD=1`. Restore single files with
 | Hardware watchdog | Resets the phone if the kernel or systemd hangs for 30 s | `/etc/systemd/system.conf.d/10-p3s-watchdog.conf` |
 | `p3s_poweroff` module | Makes power-off stay off (see Known problems for why it is needed) | `/etc/modprobe.d/p3s-poweroff.conf` |
 | `p3s-status-screen` | Status page on the display, screen off after 5 min, button handling | `/etc/default/p3s-status-screen` |
-| `p3s-backup` | Nightly archive of configuration and data, optionally sent to another machine | `/etc/default/p3s-backup` |
 | `p3s-soak [minutes]` | Load test: all cores plus disk writes, logs temperatures | |
 
 ### Buttons
