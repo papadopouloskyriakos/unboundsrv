@@ -1,0 +1,275 @@
+diff --git a/arch/arm64/boot/dts/exynos/exynos2100-p3s.dts b/arch/arm64/boot/dts/exynos/exynos2100-p3s.dts
+index c223dd719..4dc4589fb 100644
+--- a/arch/arm64/boot/dts/exynos/exynos2100-p3s.dts
++++ b/arch/arm64/boot/dts/exynos/exynos2100-p3s.dts
+@@ -86,6 +86,29 @@ ufs_vcc: regulator-ufs-vcc {
+ 		pinctrl-0 = <&ufs_boot_ldo>;
+ 	};
+ 
++	/*
++	 * UWB chip (NXP SR100T). Its pins belong to a USI block whose clocks have no driver
++	 * yet, so the bus is bit-banged. No driver binds to the chip: bind spidev by hand
++	 * (driver_override) and drive CE (gpp13-2), RI (gpb4-3) and IRQ (gpa2-2) from
++	 * userspace. The module spi-gpio is only loaded on request.
++	 */
++	spi-uwb {
++		compatible = "spi-gpio";
++		#address-cells = <1>;
++		#size-cells = <0>;
++		sck-gpios = <&gpp10 0 GPIO_ACTIVE_HIGH>;
++		mosi-gpios = <&gpp10 1 GPIO_ACTIVE_HIGH>;
++		miso-gpios = <&gpp10 2 GPIO_ACTIVE_HIGH>;
++		cs-gpios = <&gpp10 3 GPIO_ACTIVE_LOW>;
++		num-chipselects = <1>;
++
++		uwb@0 {
++			compatible = "nxp,sr100";
++			reg = <0>;
++			spi-max-frequency = <2000000>;
++		};
++	};
++
+ 	/*
+ 	/*
+ 	 * No regulator-boot-on / regulator-always-on: WL_REG_ON (gpp12-2)
+diff --git a/arch/arm64/boot/dts/exynos/exynos2100.dtsi b/arch/arm64/boot/dts/exynos/exynos2100.dtsi
+index 395222b4e..06cddf9af 100644
+--- a/arch/arm64/boot/dts/exynos/exynos2100.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos2100.dtsi
+@@ -1462,6 +1462,10 @@ dsim0_backlight: backlight@19ec0000 {
+  * vendor device tree: 0 BIG, 1 MID, 2 LITTLE, 3 G3D, 4 ISP, 5 NPU, 6 CP.
+  */
+ &acpm_ipc {
++	rtc {
++		compatible = "samsung,s2mps23-acpm-rtc";
++	};
++
+ 	acpm_tmu: thermal-sensor {
+ 		compatible = "samsung,exynos2100-acpm-tmu";
+ 		#thermal-sensor-cells = <1>;
+diff --git a/drivers/rtc/Kconfig b/drivers/rtc/Kconfig
+index 05b9233b9..dd941429b 100644
+--- a/drivers/rtc/Kconfig
++++ b/drivers/rtc/Kconfig
+@@ -764,6 +764,16 @@ config RTC_DRV_RV8803
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called rtc-rv8803.
+ 
++config RTC_DRV_S2MPS23_ACPM
++	tristate "Samsung S2MPS23 through the ACPM firmware"
++	depends on EXYNOS_ACPM_PROTOCOL
++	help
++	  Real-time clock of the Samsung S2MPS23 PMIC on Exynos 2100 boards,
++	  where the PMIC is reached through the ACPM mailbox protocol.
++
++	  This driver can also be built as a module. If so, the module
++	  will be called rtc-s2mps23-acpm.
++
+ config RTC_DRV_S5M
+ 	tristate "Samsung S2M/S5M series"
+ 	depends on MFD_SEC_CORE || COMPILE_TEST
+diff --git a/drivers/rtc/Makefile b/drivers/rtc/Makefile
+index 0347645b0..59102fa03 100644
+--- a/drivers/rtc/Makefile
++++ b/drivers/rtc/Makefile
+@@ -167,6 +167,7 @@ obj-$(CONFIG_RTC_DRV_RENESAS_RTCA3)	+= rtc-renesas-rtca3.o
+ obj-$(CONFIG_RTC_DRV_S32G)	+= rtc-s32g.o
+ obj-$(CONFIG_RTC_DRV_S35390A)	+= rtc-s35390a.o
+ obj-$(CONFIG_RTC_DRV_S3C)	+= rtc-s3c.o
++obj-$(CONFIG_RTC_DRV_S2MPS23_ACPM)	+= rtc-s2mps23-acpm.o
+ obj-$(CONFIG_RTC_DRV_S5M)	+= rtc-s5m.o
+ obj-$(CONFIG_RTC_DRV_SA1100)	+= rtc-sa1100.o
+ obj-$(CONFIG_RTC_DRV_SC27XX)	+= rtc-sc27xx.o
+diff --git a/drivers/rtc/rtc-s2mps23-acpm.c b/drivers/rtc/rtc-s2mps23-acpm.c
+new file mode 100644
+index 000000000..3d327ff5e
+--- /dev/null
++++ b/drivers/rtc/rtc-s2mps23-acpm.c
+@@ -0,0 +1,187 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * RTC of the Samsung S2MPS23 PMIC, reached through the ACPM firmware (Exynos 2100).
++ *
++ * Register layout and the read/write latch sequence follow the vendor 5.4 driver
++ * (rtc-s2mps23.c). The counters are binary, 24-hour, with a PM flag in the hour register.
++ * Alarms are not wired up. The WTSR/SMPL register is left alone on purpose: it decides
++ * whether a power-off stays off.
++ */
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/firmware/samsung/exynos-acpm-protocol.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/platform_device.h>
++#include <linux/rtc.h>
++
++#define S2MPS23_ACPM_CHAN	2
++#define S2MPS23_TYPE_RTC	2
++
++#define RTC_REG_CTRL		0x00
++#define RTC_REG_UPDATE		0x02
++#define RTC_REG_CAPSEL		0x03
++#define RTC_REG_SEC		0x05	/* 0x04 is the millisecond counter */
++
++#define CTRL_MODEL24		BIT(1)
++#define UPDATE_RUDR		BIT(0)
++#define UPDATE_WUDR		BIT(1)
++#define UPDATE_FREEZE		BIT(2)
++#define UPDATE_AUDR		BIT(4)
++#define HOUR_PM			BIT(6)
++
++enum { T_SEC, T_MIN, T_HOUR, T_WDAY, T_MDAY, T_MON, T_YEAR, T_NR };
++
++struct s2mps23_rtc {
++	struct device *dev;
++	struct acpm_handle *acpm;
++	struct mutex lock;
++	u8 update;
++};
++
++static int s2mps23_rd(struct s2mps23_rtc *r, u8 reg, u8 *val)
++{
++	return r->acpm->ops->pmic.read_reg(r->acpm, S2MPS23_ACPM_CHAN, S2MPS23_TYPE_RTC,
++					   reg, 0, val);
++}
++
++static int s2mps23_wr(struct s2mps23_rtc *r, u8 reg, u8 val)
++{
++	return r->acpm->ops->pmic.write_reg(r->acpm, S2MPS23_ACPM_CHAN, S2MPS23_TYPE_RTC,
++					    reg, 0, val);
++}
++
++/* Latch the counters into the read buffer, or the write buffer into the counters. */
++static int s2mps23_rtc_latch(struct s2mps23_rtc *r, u8 bit)
++{
++	int ret = s2mps23_wr(r, RTC_REG_UPDATE, r->update | bit);
++
++	if (!ret)
++		usleep_range(1000, 1500);
++	return ret;
++}
++
++static int s2mps23_rtc_read_time(struct device *dev, struct rtc_time *tm)
++{
++	struct s2mps23_rtc *r = dev_get_drvdata(dev);
++	u8 d[T_NR];
++	int ret, i;
++
++	mutex_lock(&r->lock);
++	ret = s2mps23_rtc_latch(r, UPDATE_RUDR);
++	for (i = 0; !ret && i < T_NR; i++)
++		ret = s2mps23_rd(r, RTC_REG_SEC + i, &d[i]);
++	mutex_unlock(&r->lock);
++	if (ret)
++		return ret;
++
++	tm->tm_sec = d[T_SEC] & 0x7f;
++	tm->tm_min = d[T_MIN] & 0x7f;
++	tm->tm_hour = d[T_HOUR] & 0x1f;
++	tm->tm_wday = (d[T_WDAY] & 0x7f) ? __fls(d[T_WDAY] & 0x7f) : 0;
++	tm->tm_mday = d[T_MDAY] & 0x1f;
++	tm->tm_mon = (d[T_MON] & 0x0f) - 1;
++	tm->tm_year = (d[T_YEAR] & 0x7f) + 100;
++	return 0;
++}
++
++static int s2mps23_rtc_set_time(struct device *dev, struct rtc_time *tm)
++{
++	struct s2mps23_rtc *r = dev_get_drvdata(dev);
++	u8 d[T_NR];
++	int ret = 0, i;
++
++	d[T_SEC] = tm->tm_sec;
++	d[T_MIN] = tm->tm_min;
++	d[T_HOUR] = tm->tm_hour | (tm->tm_hour >= 12 ? HOUR_PM : 0);
++	d[T_WDAY] = BIT(tm->tm_wday);
++	d[T_MDAY] = tm->tm_mday;
++	d[T_MON] = tm->tm_mon + 1;
++	d[T_YEAR] = tm->tm_year - 100;
++
++	mutex_lock(&r->lock);
++	for (i = 0; !ret && i < T_NR; i++)
++		ret = s2mps23_wr(r, RTC_REG_SEC + i, d[i]);
++	if (!ret)
++		ret = s2mps23_rtc_latch(r, UPDATE_WUDR);
++	mutex_unlock(&r->lock);
++	return ret;
++}
++
++static const struct rtc_class_ops s2mps23_rtc_ops = {
++	.read_time = s2mps23_rtc_read_time,
++	.set_time = s2mps23_rtc_set_time,
++};
++
++static int s2mps23_rtc_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct s2mps23_rtc *r;
++	struct rtc_device *rtc;
++	u8 upd, ctrl, capsel;
++	int ret;
++
++	r = devm_kzalloc(dev, sizeof(*r), GFP_KERNEL);
++	if (!r)
++		return -ENOMEM;
++	r->dev = dev;
++	mutex_init(&r->lock);
++	platform_set_drvdata(pdev, r);
++
++	r->acpm = devm_acpm_get_by_node(dev, dev->parent->of_node);
++	if (IS_ERR(r->acpm))
++		return dev_err_probe(dev, PTR_ERR(r->acpm), "failed to get ACPM\n");
++
++	ret = s2mps23_rd(r, RTC_REG_UPDATE, &upd);
++	if (!ret)
++		ret = s2mps23_rd(r, RTC_REG_CTRL, &ctrl);
++	if (!ret)
++		ret = s2mps23_rd(r, RTC_REG_CAPSEL, &capsel);
++	if (ret)
++		return dev_err_probe(dev, ret, "RTC block not answering\n");
++
++	r->update = upd & ~(UPDATE_RUDR | UPDATE_WUDR | UPDATE_FREEZE | UPDATE_AUDR);
++
++	/* After a full power loss the block is back at its reset values: set it up again. */
++	if (!(ctrl & CTRL_MODEL24) || (capsel & 0xf0) != 0xf0) {
++		dev_warn(dev, "RTC was reset (ctrl 0x%02x, capsel 0x%02x), time is not valid\n",
++			 ctrl, capsel);
++		ret = s2mps23_wr(r, RTC_REG_CTRL, CTRL_MODEL24);
++		if (!ret)
++			ret = s2mps23_rtc_latch(r, UPDATE_AUDR);
++		if (!ret)
++			ret = s2mps23_wr(r, RTC_REG_CAPSEL, capsel | 0xf0);
++		if (ret)
++			return ret;
++	}
++
++	rtc = devm_rtc_allocate_device(dev);
++	if (IS_ERR(rtc))
++		return PTR_ERR(rtc);
++	rtc->ops = &s2mps23_rtc_ops;
++	rtc->range_min = RTC_TIMESTAMP_BEGIN_2000;
++	rtc->range_max = RTC_TIMESTAMP_END_2099;
++	clear_bit(RTC_FEATURE_ALARM, rtc->features);
++	clear_bit(RTC_FEATURE_UPDATE_INTERRUPT, rtc->features);
++
++	return devm_rtc_register_device(rtc);
++}
++
++static const struct of_device_id s2mps23_rtc_match[] = {
++	{ .compatible = "samsung,s2mps23-acpm-rtc" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, s2mps23_rtc_match);
++
++static struct platform_driver s2mps23_rtc_driver = {
++	.probe = s2mps23_rtc_probe,
++	.driver = {
++		.name = "s2mps23-acpm-rtc",
++		.of_match_table = s2mps23_rtc_match,
++	},
++};
++module_platform_driver(s2mps23_rtc_driver);
++
++MODULE_DESCRIPTION("Samsung S2MPS23 RTC through the ACPM firmware");
++MODULE_LICENSE("GPL");

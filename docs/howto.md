@@ -17,7 +17,8 @@ Read the whole guide once before starting.
 
 - 8 cores (1x X1, 3x A78, 4x A55), 12 GB RAM, 512 GB or 256 GB UFS storage, a built-in UPS (the battery)
 - Ubuntu 26.04 LTS arm64, key-only SSH, automatic security updates
-- Wi-Fi (BCM4389), USB3 host, about 940 Mbit/s Ethernet through a USB-C dock
+- Wi-Fi and Bluetooth (BCM4389), USB3 host, about 940 Mbit/s Ethernet through a USB-C dock
+- A real-time clock: the time is right at boot without a network
 - Docker, WireGuard, compressed swap
 - The screen shows a status page; the buttons switch pages, shut down and reboot
 
@@ -182,10 +183,16 @@ with a Semco module, which is what this phone has. If Wi-Fi fails with `FW faile
 your phone has another variant; the build copies all variants to `/lib/firmware/brcm-p3s/` so you
 can try them (the `_c0` pair, or a Murata `nvram`).
 
+Bluetooth uses `bcm4389C1_semco.hcd` from the same directory. Samsung's file starts with one
+11-byte record that the mainline loader chokes on (it then logs `Patch command fc4c failed`);
+`build-rescue.sh` removes it and puts the result into the boot image as
+`brcm/BCM.samsung,p3s.hcd`, because the driver asks for it 0.6 s into boot. Without the file
+everything except Bluetooth works.
+
 ## 4. Build the kernel and the boot image
 
 The kernel is the mainline port by omnipha, pinned to the commit this guide was tested with, plus
-three patches from this repository.
+four patches from this repository.
 
 ```sh
 cd ~/unbound/src
@@ -200,6 +207,7 @@ for p in ~/unbound/repo/patches/000*.patch; do git apply "$p"; done
 | `0001` | USB3 (SuperSpeed) host, re-initialising the PHY when the plug is flipped, DisplayPort alt-mode entry for docks that hide their hub until then |
 | `0002` | Temperature sensors and CPU frequency scaling through the SoC's power-management firmware. Without it the phone has **no thermal throttling at all** |
 | `0003` | The SoC's hardware watchdog |
+| `0004` | The real-time clock in the power chip (S2MPS23, through the power-management firmware), and a bit-banged SPI bus for the UWB chip |
 
 Configure and build (about 10 minutes on a fast machine):
 
@@ -396,7 +404,11 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   attached only ever came up as USB2.
 - **Thunderbolt docks.** A Dell WD22TB4 keeps its USB hub hidden until the host enters
   DisplayPort alt mode. Patch `0001` does that automatically; it was not retested end to end.
-- **No clock battery support.** The time is wrong until the network is up and NTP has synced.
+- **Storage runs one gear below stock** (HS-Gear 3; the stock kernel uses Gear 4). The port
+  limits it without saying why; it was left alone. Measured at Gear 3: about 740 MB/s read,
+  480 MB/s write.
+- **Bluetooth uses the chip's default address**, so two of these phones in one place would
+  clash. Only scanning was tested, no pairing or audio.
 - **CPU idle states are off**, so idle power is higher than it could be.
 - **The maximum CPU frequencies are capped** at 2.08 GHz (big and mid cores); the vendor kernel
   only goes higher with a current monitor this port does not have.

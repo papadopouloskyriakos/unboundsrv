@@ -27,6 +27,9 @@ instead of buying new hardware.
 | Boot | stock bootloader, our `boot.img`, Ubuntu on `userdata` (456 GB) |
 | CPU, RAM | 8 cores with frequency scaling, 12 GB |
 | Network | Wi-Fi (BCM4389), USB3 host, about 940 Mbit/s wired through a dock |
+| Bluetooth | BCM4389 over UART, BlueZ; classic and LE scan tested |
+| Storage | UFS 3.1 at HS-Gear 3: about 740 MB/s read, 480 MB/s write, 130,000 random 4k reads per second |
+| Clock | the power chip's real-time clock sets the time at boot, before any network |
 | Thermal | 7 sensors, throttling from 70 C |
 | Battery | held between 75 and 80 % |
 | Safety nets | hardware watchdog, thermal and network watchdog, clean power-off and reboot |
@@ -38,7 +41,7 @@ Not working under Linux: modem, cameras, GPU acceleration, audio, video output, 
 ## Contents
 
 - `docs/howto.md`: the guide
-- `patches/`: three kernel patches on top of the mainline port (USB3 host, thermal + cpufreq, hardware watchdog)
+- `patches/`: four kernel patches on top of the mainline port (USB3 host, thermal + cpufreq, hardware watchdog, real-time clock)
 - `modules/p3s-poweroff/`: kernel module that makes power-off stay off
 - `scripts/build-rescue.sh`: kernel + rescue initramfs -> `boot.img`
 - `scripts/build-rootfs.sh`: Ubuntu 26.04 arm64 root filesystem image

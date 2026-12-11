@@ -93,6 +93,19 @@ for f in /lib/firmware/rtl_nic/rtl8153a-4.fw; do
   else echo "note: $f not on this machine; the dock's network adapter runs without it" >&2; fi
 done
 
+# Bluetooth: the driver is built in and asks for its patch file 0.6 s into boot. Samsung's file
+# starts with one extra 11-byte record (4c fc 08 ...) that the mainline loader times out on; drop
+# it. Optional: without the file there is no Bluetooth, everything else works.
+BTFW="${WIFI_FW:-$BASE/firmware/stock/wifi-fw}/bcm4389C1_semco.hcd"
+if [ -s "$BTFW" ]; then
+  mkdir -p "$R/lib/firmware/brcm"
+  if [ "$(head -c 3 "$BTFW" | od -An -tx1 | tr -d ' \n')" = 4cfc08 ]; then
+    tail -c +12 "$BTFW" > "$R/lib/firmware/brcm/BCM.samsung,p3s.hcd"
+  else
+    cp "$BTFW" "$R/lib/firmware/brcm/BCM.samsung,p3s.hcd"
+  fi
+else echo "note: $BTFW not found; the image is built without Bluetooth firmware" >&2; fi
+
 echo "== sanity: the image must be able to run its own /init"
 [ "$(readlink "$R/bin/sh")" = busybox ] && [ -L "$R/bin/mount" ] && [ -L "$R/bin/ip" ] || { echo "busybox applet links missing" >&2; exit 1; }
 qemu-aarch64-static "$R/bin/busybox" sh -n "$R/init"

@@ -34,7 +34,7 @@ mmdebstrap --arch=arm64 --variant=minbase --components=main,universe \
   --include=systemd-sysv,systemd-resolved,systemd-timesyncd,udev,dbus,kmod,openssh-server,sudo,\
 network-manager,wpasupplicant,iw,wireless-regdb,iproute2,iputils-ping,netbase,ca-certificates,\
 e2fsprogs,util-linux,procps,less,nano,vim-tiny,curl,htop,usbutils,pciutils,ethtool,lsb-release,\
-locales,tzdata,apt-utils,unattended-upgrades,busybox-static,python3,\
+locales,tzdata,apt-utils,unattended-upgrades,busybox-static,python3,bluez,\
 docker.io,iptables,nftables,apparmor,wireguard-tools,systemd-zram-generator,uhubctl \
   "$SUITE" "$R" \
   "deb $MIRROR $SUITE main universe" \
@@ -189,6 +189,15 @@ install -D -m644 "$FW/bcmdhd_sta.bin_c1" "$R/usr/lib/firmware/brcm/brcmfmac4389-
 install -m644 "$FW/nvram.txt_ES40_semco_c1" "$R/usr/lib/firmware/brcm/brcmfmac4389-pcie.txt"
 install -m644 "$FW/bcmdhd_clm.blob" "$R/usr/lib/firmware/brcm/brcmfmac4389-pcie.clm_blob"
 mkdir -p "$R/usr/lib/firmware/brcm-p3s"; cp --no-preserve=mode,ownership "$FW"/* "$R/usr/lib/firmware/brcm-p3s/"
+# Bluetooth patch file, same treatment as in build-rescue.sh (the copy in the boot image is the
+# one used at boot; this one serves a driver reload)
+if [ -s "$FW/bcm4389C1_semco.hcd" ]; then
+  if [ "$(head -c 3 "$FW/bcm4389C1_semco.hcd" | od -An -tx1 | tr -d ' \n')" = 4cfc08 ]; then
+    tail -c +12 "$FW/bcm4389C1_semco.hcd" > "$R/usr/lib/firmware/brcm/BCM.samsung,p3s.hcd"
+  else
+    cp "$FW/bcm4389C1_semco.hcd" "$R/usr/lib/firmware/brcm/BCM.samsung,p3s.hcd"
+  fi
+fi
 mkdir -p "$R/usr/lib/firmware/rtl_nic"
 if [ -s /lib/firmware/rtl_nic/rtl8153a-4.fw.zst ]; then
   zstd -dqf /lib/firmware/rtl_nic/rtl8153a-4.fw.zst -o "$R/usr/lib/firmware/rtl_nic/rtl8153a-4.fw"

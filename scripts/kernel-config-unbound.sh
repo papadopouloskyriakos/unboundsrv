@@ -46,3 +46,8 @@ C=("$SRC/scripts/config" --file "$KB/.config")
 # hardware watchdog (module, loaded at boot from modules-load.d)
 "${C[@]}" -e WATCHDOG -e WATCHDOG_CORE -e WATCHDOG_HANDLE_BOOT_ENABLED -d WATCHDOG_NOWAYOUT \
   -e WATCHDOG_SYSFS -m S3C2410_WATCHDOG
+# real-time clock in the power chip (built in, so the kernel sets the time before userspace starts)
+"${C[@]}" -e RTC_CLASS -e RTC_HCTOSYS -e RTC_SYSTOHC -e RTC_INTF_DEV -e RTC_INTF_SYSFS \
+  -e RTC_DRV_S2MPS23_ACPM
+# SPI over GPIO lines (for the UWB chip)
+"${C[@]}" -e SPI -e SPI_MASTER -m SPI_BITBANG -m SPI_GPIO -m SPI_SPIDEV
