@@ -388,8 +388,8 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
 - **Plugging in power starts the phone.** A powered-off phone boots as soon as a charger or a
   powered dock is connected; that is the bootloader's doing. It is kept on purpose: a server
   that shut down on an empty battery comes back by itself when power returns. The consequence
-  is that the phone cannot be kept off while it is on power; a power-off with the charger still
-  attached was not tried and probably ends in a restart.
+  is that the phone cannot be kept off while it is on power: a power-off with the charger still
+  attached ends in a restart.
 - **Screen.** Something switches the display's refresh trigger off about 17 s into boot. The
   status screen service switches it back on. Without that service the screen looks frozen.
 - **Chargers and USB3.** See "What you need". A dock plugged in with one particular charger
