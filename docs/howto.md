@@ -365,7 +365,7 @@ sudo p3s-charge-limit status
 | `p3s-charge-limit` | Holds the battery between 75 and 80 % by lowering the charger's float voltage | `/etc/default/p3s-charge-limit` |
 | Thermal throttling | Kernel slows the CPUs from 70 C; powers off at 110 C | device tree (patch `0002`) |
 | `p3s-watchdog` | Warns at 95 C, powers off after 90 s at 102 C; restarts networking after 5 min without the gateway, reboots after 30 min | `/etc/default/p3s-watchdog` |
-| Hardware watchdog | Resets the phone if the kernel or systemd hangs for 30 s | `/etc/systemd/system.conf.d/10-p3s-watchdog.conf` |
+| Hardware watchdog | Resets the phone if the kernel or systemd hangs for 30 s (tested with a deliberate kernel panic: back on the network 69 s later) | `/etc/systemd/system.conf.d/10-p3s-watchdog.conf` |
 | `p3s_poweroff` module | Makes power-off stay off (see Known problems for why it is needed) | `/etc/modprobe.d/p3s-poweroff.conf` |
 | `p3s-status-screen` | Status page on the display, screen off after 5 min, button handling | `/etc/default/p3s-status-screen` |
 | `p3s-soak [minutes]` | Load test: all cores plus disk writes, logs temperatures | |
@@ -456,7 +456,7 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   only goes higher with a current monitor this port does not have.
 - **Soak test without cooling:** 30 minutes at full load held 89 C average, 92 C peak, throttled
   to roughly 1 GHz. Longer runs and runs with a heatsink are not done yet.
-- **Not tested:** a real kernel hang under the hardware watchdog, WireGuard from outside the home
+- **Not tested:** WireGuard from outside the home
   network, a flat battery followed by power returning, months of uptime.
 
 ## 10. Credits
