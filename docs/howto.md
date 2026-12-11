@@ -19,6 +19,7 @@ Read the whole guide once before starting.
 - Ubuntu 26.04 LTS arm64, key-only SSH, automatic security updates
 - Wi-Fi and Bluetooth (BCM4389), USB3 host, about 940 Mbit/s Ethernet through a USB-C dock
 - A real-time clock: the time is right at boot without a network
+- Optional and less tested: the phone's own modem (boots and answers; nothing tried with a SIM yet) and UWB (a ranging session runs; no distance measured yet)
 - Docker, WireGuard, compressed swap
 - The screen shows a status page; the buttons switch pages, shut down and reboot
 
@@ -26,7 +27,7 @@ Read the whole guide once before starting.
 
 - **Android and all data on the phone.** Unlocking the bootloader wipes it.
 - **Warranty and Knox.** The Knox bit trips for good; Samsung Pay, Secure Folder and similar never work again, even back on stock.
-- **Phone functions under Linux:** no calls or mobile data, no cameras, no GPU acceleration, no audio, no video output, no suspend.
+- **Phone functions under Linux:** no calls (no audio), mobile data untested, no cameras, no GPU acceleration, no video output, no suspend.
 
 ### What can go wrong
 
@@ -83,14 +84,17 @@ separate parts, the board expects a battery, and none of it was tried.
 - A USB-C data cable.
 - For Ethernet: a USB-C hub or dock with power pass-through and an RTL8153 or AX88179 network
   port. Used here: the PINE64 PinePhone Pro USB-C Docking Bar.
-- A USB-C PD charger for the dock. **Chargers matter**: one of two chargers tried made the dock
-  fall back to USB2 (it did the same on a laptop). If you only get 480 Mbit/s, try another charger.
+- A USB-C PD charger for the dock. **Chargers and plug order matter**: with the charger already
+  connected when the dock is plugged in or the phone boots, the dock often falls back to USB2
+  (it does the same on a laptop). If you only get 480 Mbit/s, plug the dock in without its
+  charger and connect the charger afterwards, or try another charger.
 - An SSH key pair on the PC (`ssh-keygen -t ed25519`).
 
 ### Rules this guide follows
 
-- Flash only `boot` and `userdata`. Never touch `EFS`, `SEC_EFS`, `CPEFS`, `BOOTLOADER`, `PARAM`,
-  `UP_PARAM`, `RADIO`.
+- Flash only `boot` and `userdata`. Never write `EFS`, `SEC_EFS`, `CPEFS`, `BOOTLOADER`, `PARAM`,
+  `UP_PARAM`, `RADIO`. The optional modem support reads two of them and writes none: the
+  calibration file from `EFS` (mounted read-only) and the firmware from `RADIO`.
 - Never write your IMEI or serial number into an issue, a log you post, or a fork of this repo.
 - Third-party repositories are untrusted. Read a script before you run it.
 
@@ -368,6 +372,9 @@ sudo p3s-charge-limit status
 | Hardware watchdog | Resets the phone if the kernel or systemd hangs for 30 s (tested with a deliberate kernel panic: back on the network 69 s later) | `/etc/systemd/system.conf.d/10-p3s-watchdog.conf` |
 | `p3s_poweroff` module | Makes power-off stay off (see Known problems for why it is needed) | `/etc/modprobe.d/p3s-poweroff.conf` |
 | `p3s-status-screen` | Status page on the display, screen off after 5 min, button handling | `/etc/default/p3s-status-screen` |
+| `p3s-usbc-recover` | At boot: brings the dock and full charging back after a charger-triggered start (see Known problems) | |
+| `p3s-modem` + module `p3s_cpif` | The phone's own modem; installed, not enabled (see "Mobile modem") | `/etc/default/p3s-modem` |
+| `p3s-uwb` | UWB firmware load and ranging (see "UWB ranging") | |
 | `p3s-soak [minutes]` | Load test: all cores plus disk writes, logs temperatures | |
 
 ### UWB ranging
@@ -440,10 +447,16 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   that shut down on an empty battery comes back by itself when power returns. The consequence
   is that the phone cannot be kept off while it is on power: a power-off with the charger still
   attached ends in a restart.
+  After such a charger-triggered start the bootloader leaves the USB-C controller reporting
+  "nothing attached": no dock devices, no wired network, charging at 500 mA.
+  `p3s-usbc-recover` (a boot-time service) detects that, resets the controller and restores
+  the charger limits; tested three times by powering off on the dock.
 - **Screen.** Something switches the display's refresh trigger off about 17 s into boot. The
   status screen service switches it back on. Without that service the screen looks frozen.
-- **Chargers and USB3.** See "What you need". A dock plugged in with one particular charger
-  attached only ever came up as USB2.
+- **Chargers and USB3.** See "What you need". When the phone boots (or the dock is plugged
+  in) with the dock's charger already connected, the dock often comes up as USB2 only, about
+  300 Mbit/s over the wire. The same dock does that on a PC. To get USB3 back: unplug the
+  dock's charger, plug the dock into the phone, then reconnect the charger.
 - **Thunderbolt docks.** A Dell WD22TB4 keeps its USB hub hidden until the host enters
   DisplayPort alt mode. Patch `0001` does that automatically; it was not retested end to end.
 - **Storage runs one gear below stock** (HS-Gear 3; the stock kernel uses Gear 4). The port
@@ -456,13 +469,9 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   only goes higher with a current monitor this port does not have.
 - **Soak test without cooling:** 30 minutes at full load held 89 C average, 92 C peak, throttled
   to roughly 1 GHz. Longer runs and runs with a heatsink are not done yet.
-- **Not tested:** WireGuard from outside the home
-  network, a flat battery followed by power returning, months of uptime.
-
-After such a charger-triggered start the bootloader leaves the USB-C controller reporting
-"nothing attached": no dock devices, no wired network, charging at 500 mA. `p3s-usbc-recover`
-(a boot-time service) detects that, resets the controller and restores the charger limits;
-tested three times by powering off on the dock. Warm reboots are not affected.
+- **Not tested:** WireGuard from outside the home network, a flat battery followed by power
+  returning, months of uptime, the clock after a long time powered off and unplugged, a UWB
+  distance against a second device, and everything on the modem that needs a SIM.
 
 ## 10. Credits
 

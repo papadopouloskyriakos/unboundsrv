@@ -34,17 +34,18 @@ instead of buying new hardware.
 | Clock | the power chip's real-time clock sets the time at boot, before any network |
 | Thermal | 7 sensors, throttling from 70 C |
 | Battery | held between 75 and 80 % |
-| Safety nets | hardware watchdog, thermal and network watchdog, clean power-off and reboot |
+| Safety nets | hardware watchdog (tested with a real kernel panic), thermal and network watchdog, clean power-off and reboot |
 | Server | key-only SSH, automatic security updates, Docker, WireGuard, compressed swap |
 | Screen and buttons | status page; buttons for pages, shutdown and reboot |
 
-Not working under Linux: modem, cameras, GPU acceleration, audio, video output, suspend.
+Not working under Linux: cameras, GPU acceleration, audio (so no calls), video output, suspend.
 
 ## Contents
 
 - `docs/howto.md`: the guide
 - `patches/`: four kernel patches on top of the mainline port (USB3 host, thermal + cpufreq, hardware watchdog, real-time clock)
 - `modules/p3s-poweroff/`: kernel module that makes power-off stay off
+- `modules/p3s-cpif/`: Samsung's modem interface driver, ported as an out-of-tree module
 - `scripts/build-rescue.sh`: kernel + rescue initramfs -> `boot.img`
 - `scripts/build-rootfs.sh`: Ubuntu 26.04 arm64 root filesystem image
 - `scripts/kernel-config-unbound.sh`: kernel options on top of the port's defconfig
@@ -54,7 +55,9 @@ Not working under Linux: modem, cameras, GPU acceleration, audio, video output, 
 ## Safety
 
 Only `boot` and `userdata` are ever written. `EFS`, `SEC_EFS`, `CPEFS`, `BOOTLOADER`, `PARAM`,
-`UP_PARAM` and `RADIO` are never touched. No Samsung firmware is included; you extract it from
+`UP_PARAM` and `RADIO` are never written. Only the optional modem support reads two of them:
+the calibration file from `EFS` (mounted read-only, copied once) and the modem firmware from
+`RADIO`. No Samsung firmware is included; you extract it from
 your own phone's firmware. You do this at your own risk: it wipes the phone, voids the warranty
 and can brick the device.
 
