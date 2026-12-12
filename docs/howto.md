@@ -515,8 +515,18 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   about 46-54 C and the phone feels warm; that is expected, not a fault.
 - **The maximum CPU frequencies are capped** at 2.08 GHz (big and mid cores); the vendor kernel
   only goes higher with a current monitor this port does not have.
-- **Soak test without cooling:** 30 minutes at full load held 89 C average, 92 C peak, throttled
-  to roughly 1 GHz. Longer runs and runs with a heatsink are not done yet.
+- **Soak test, 30 minutes at full load (all cores plus disk writes):**
+
+  | | Without cooling | Heatsink + 5 V fan on the back |
+  |---|---|---|
+  | Chip temperature, average / peak | 89 C / 92 C | 83 C / 88 C |
+  | CPU clock average, little / mid / big | 1.07 / 1.10 / 0.85 GHz | 1.15 / 1.59 / 1.09 GHz |
+  | Idle temperature | 46-54 C | 39-42 C |
+
+  Throttling starts at 70 C either way, so the cooler shows up mostly as higher clocks under
+  load. Used: a 100 x 69 x 36 mm aluminium heatsink on a 1 mm thermal pad (ARCTIC TP-3) below
+  the camera bump, held by cable ties, and a Noctua NF-A8 5V fan on the fins. A 24-hour run
+  is not done yet.
 - **Not tested:** WireGuard from outside the home network, a flat battery followed by power
   returning, months of uptime, a UWB
   distance against a second device, and everything on the modem that needs a SIM.
