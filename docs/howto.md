@@ -529,9 +529,16 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   throttle point from 70 C (cooler fitted) does not work: at 85 C the chip reached 96 C within
   six minutes for about 10 % more clock, at 80 C it reached 97 C within three minutes; both
   tests were stopped there. The kernel's step-wise throttling backs off on every small dip in
-  the sensor reading, so above 70 C it fails to hold one CPU cluster down. Used: a 100 x 69 x 36 mm aluminium heatsink on a thermal pad (ARCTIC TP-3) below
-  the camera bump, held by cable ties, and a Noctua NF-A8 5V fan on the fins. A 24-hour run
-  is not done yet.
+  the sensor reading, so above 70 C it fails to hold one CPU cluster down.
+
+  Used: a 100 x 69 x 36 mm aluminium heatsink on a thermal pad (ARCTIC TP-3) at the USB-C end
+  of the back, held by two reusable strap ties, and a Noctua NF-A8 5V fan on the fins, powered
+  from the dock. In phones like this the chip usually sits higher up, near the camera, so a
+  position closer to it may do better; not tried. A 24-hour run is not done yet.
+
+  | Test setup | From above | Status page during a soak |
+  |---|---|---|
+  | ![Phone on its edge with heatsink, fan and dock](img/cooling-overview.jpg) | ![Pad, heatsink and fan on the phone's back](img/cooling-mount.jpg) | ![Status page on the phone's screen under load](img/status-screen-soak.jpg) |
 - **Not tested:** WireGuard from outside the home network, a flat battery followed by power
   returning, months of uptime, a UWB
   distance against a second device, and everything on the modem that needs a SIM.

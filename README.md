@@ -4,6 +4,8 @@ A Samsung Galaxy S21 Ultra 5G (**SM-G998B**, Exynos 2100, codename `p3s`) runnin
 on a mainline 7.3 kernel, used the way one would use a Raspberry Pi: no Android, SSH in, Docker,
 gigabit Ethernet through a USB-C dock, and a battery that doubles as a UPS.
 
+<img src="docs/img/cooling-overview.jpg" alt="The phone standing on its edge with a heatsink and fan, connected to a USB-C dock" width="360">
+
 **Start here: [docs/howto.md](docs/howto.md)**, the step-by-step guide from stock Android to a
 running server, including what you lose, what can go wrong and what is not tested.
 
