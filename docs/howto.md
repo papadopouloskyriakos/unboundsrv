@@ -524,7 +524,7 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   | Idle temperature | 46-54 C | 39-42 C |
 
   Throttling starts at 70 C either way, so the cooler shows up mostly as higher clocks under
-  load. Used: a 100 x 69 x 36 mm aluminium heatsink on a 1 mm thermal pad (ARCTIC TP-3) below
+  load. Used: a 100 x 69 x 36 mm aluminium heatsink on a thermal pad (ARCTIC TP-3) below
   the camera bump, held by cable ties, and a Noctua NF-A8 5V fan on the fins. A 24-hour run
   is not done yet.
 - **Not tested:** WireGuard from outside the home network, a flat battery followed by power
