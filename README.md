@@ -6,6 +6,11 @@ gigabit Ethernet through a USB-C dock, and a battery that doubles as a UPS.
 
 <img src="docs/img/cooling-overview.jpg" alt="The phone standing on its edge with a heatsink and fan, connected to a USB-C dock" width="360"> <img src="docs/img/status-page-under-load.jpg" alt="The status page on the phone's screen during a soak test" width="360">
 
+<img src="docs/img/status-page.svg" alt="The status page the phone shows on its own screen: temperatures, CPU, memory, battery, network and services" width="560">
+
+*The status page on the phone's own screen, captured during a 30-minute full-load test (two
+addresses replaced).*
+
 **Start here: [docs/howto.md](docs/howto.md)**, the step-by-step guide from stock Android to a
 running server, including what you lose, what can go wrong and what is not tested.
 
