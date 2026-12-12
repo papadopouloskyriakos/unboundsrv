@@ -538,7 +538,7 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
 
   | Test setup | From above | Status page during a soak |
   |---|---|---|
-  | ![Phone on its edge with heatsink, fan and dock](img/cooling-overview.jpg) | ![Pad, heatsink and fan on the phone's back](img/cooling-mount.jpg) | ![Status page on the phone's screen under load](img/status-screen-soak.jpg) |
+  | ![Phone on its edge with heatsink, fan and dock](img/cooling-overview.jpg) | ![Pad, heatsink and fan on the phone's back](img/cooling-mount.jpg) | ![Status page on the phone's screen under load](img/status-page-under-load.jpg) |
 - **Not tested:** WireGuard from outside the home network, a flat battery followed by power
   returning, months of uptime, a UWB
   distance against a second device, and everything on the modem that needs a SIM.
