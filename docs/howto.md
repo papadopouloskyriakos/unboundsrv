@@ -18,7 +18,8 @@ Read the whole guide once before starting.
 - 8 cores (1x X1, 3x A78, 4x A55), 12 GB RAM, 512 GB or 256 GB UFS storage, a built-in UPS (the battery)
 - Ubuntu 26.04 LTS arm64, key-only SSH, automatic security updates
 - Wi-Fi and Bluetooth (BCM4389), USB3 host, about 940 Mbit/s Ethernet through a USB-C dock
-- A real-time clock: the time is right at boot without a network
+- A real-time clock: the time is right at boot without a network (after 13 hours powered off
+  and unplugged it was about 1 s off)
 - Optional and less tested: the phone's own modem (boots and answers; nothing tried with a SIM yet) and UWB (a ranging session runs; no distance measured yet)
 - Docker, WireGuard, compressed swap
 - The screen shows a status page; the buttons switch pages, shut down and reboot
@@ -517,7 +518,7 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
 - **Soak test without cooling:** 30 minutes at full load held 89 C average, 92 C peak, throttled
   to roughly 1 GHz. Longer runs and runs with a heatsink are not done yet.
 - **Not tested:** WireGuard from outside the home network, a flat battery followed by power
-  returning, months of uptime, the clock after a long time powered off and unplugged, a UWB
+  returning, months of uptime, a UWB
   distance against a second device, and everything on the modem that needs a SIM.
 
 ## 10. Credits
