@@ -540,8 +540,9 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
 
   Used: a 100 x 69 x 36 mm aluminium heatsink on a thermal pad (ARCTIC TP-3) at the USB-C end
   of the back, held by two reusable strap ties, and a Noctua NF-A8 5V fan on the fins, powered
-  from the dock. It reaches up to the camera bump. The flat glass beside the bump, closer to
-  where the chip usually sits in phones like this, is not covered; not tried. A 24-hour run is not done yet.
+  from the dock. It reaches up to the camera bump. Under load the screen is hottest at the
+  height of the camera bump, so the chip sits up there, above the heatsink; the flat back
+  glass beside the bump is not covered yet. A 24-hour run is not done yet.
 
   | Test setup | From above | Status page during a soak |
   |---|---|---|
