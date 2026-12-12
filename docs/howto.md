@@ -517,11 +517,11 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   only goes higher with a current monitor this port does not have.
 - **Soak test, 30 minutes at full load (all cores plus disk writes):**
 
-  | | Without cooling | Heatsink + 5 V fan on the back |
-  |---|---|---|
-  | Chip temperature, average / peak | 89 C / 92 C | 83 C / 88 C |
-  | CPU clock average, little / mid / big | 1.07 / 1.10 / 0.85 GHz | 1.15 / 1.59 / 1.09 GHz |
-  | Idle temperature | 46-54 C | 39-42 C |
+  | | Without cooling | Heatsink + fan, run 1 (battery charging) | Heatsink + fan, run 2 (battery at rest) |
+  |---|---|---|---|
+  | Chip temperature, average / peak | 89 C / 92 C | 83 C / 88 C, still rising | 78 C / 79 C, flat |
+  | CPU clock average, little / mid / big | 1.07 / 1.10 / 0.85 GHz | 1.15 / 1.59 / 1.09 GHz | 1.44 / 1.44 / 1.34 GHz |
+  | Idle temperature | 46-54 C | 39-42 C | 38-41 C |
 
   Throttling starts at 70 C either way, so the cooler shows up mostly as higher clocks under
   load. Used: a 100 x 69 x 36 mm aluminium heatsink on a thermal pad (ARCTIC TP-3) below
