@@ -528,7 +528,8 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   on the edge without buttons, with both faces in free air, was clearly better. Raising the
   throttle point from 70 C (cooler fitted) does not work: at 85 C the chip reached 96 C within
   six minutes for about 10 % more clock, at 80 C it reached 97 C within three minutes; both
-  tests were stopped there. The kernel's step-wise throttling backs off on every small dip in
+  tests were stopped there. At 75 C it ran the full 30 minutes but settled at 86-89 C with
+  about 10 % less total clock than at 70 C (little / mid / big 1.09 / 1.58 / 1.08 GHz). The kernel's step-wise throttling backs off on every small dip in
   the sensor reading, so above 70 C it fails to hold one CPU cluster down.
 
   Used: a 100 x 69 x 36 mm aluminium heatsink on a thermal pad (ARCTIC TP-3) at the USB-C end
