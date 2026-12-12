@@ -525,7 +525,9 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
 
   Throttling starts at 70 C either way, so the cooler shows up mostly as higher clocks under
   load. Placement matters: lying screen-down on a desk traps the heat on the front; standing
-  on the edge without buttons, with both faces in free air, was clearly better. Used: a 100 x 69 x 36 mm aluminium heatsink on a thermal pad (ARCTIC TP-3) below
+  on the edge without buttons, with both faces in free air, was clearly better. Raising the
+  throttle point from 70 C to 85 C (cooler fitted) is not worth it: about 10 % more clock,
+  but 92-96 C within six minutes and the 95 C watchdog warning; the test was stopped there. Used: a 100 x 69 x 36 mm aluminium heatsink on a thermal pad (ARCTIC TP-3) below
   the camera bump, held by cable ties, and a Noctua NF-A8 5V fan on the fins. A 24-hour run
   is not done yet.
 - **Not tested:** WireGuard from outside the home network, a flat battery followed by power
