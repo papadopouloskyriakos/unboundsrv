@@ -39,6 +39,10 @@ Read the whole guide once before starting.
   the SoC sits at about 90 C when all cores are busy.
 - This is a hobby port on top of another hobby port. Nothing here is supported by Samsung, Ubuntu
   or the kernel community.
+- Samsung ended updates for the S21 series in February 2026 (the January 2026 security patch was
+  the last regular one). Ubuntu's packages keep getting security updates, and the kernel is built
+  from this guide, so kernel updates are yours to build. The closed firmware the phone still runs
+  (bootloader, Wi-Fi, Bluetooth, modem) stays at Samsung's last release and gets no more fixes.
 
 ### Which phone
 
