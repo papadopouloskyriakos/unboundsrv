@@ -1,0 +1,3 @@
+# USB2 half of the PINE64 dock's Genesys GL3523 hub: if the dock came up without SuperSpeed
+# (its charger powered it before the phone was host), p3s-usb3-recover resets the hub.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="05e3", ATTR{idProduct}=="0610", TAG+="systemd", ENV{SYSTEMD_WANTS}+="p3s-usb3-recover.service"

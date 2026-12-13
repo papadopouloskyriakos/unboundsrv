@@ -89,10 +89,10 @@ separate parts, the board expects a battery, and none of it was tried.
 - A USB-C data cable.
 - For Ethernet: a USB-C hub or dock with power pass-through and an RTL8153 or AX88179 network
   port. Used here: the PINE64 PinePhone Pro USB-C Docking Bar.
-- A USB-C PD charger for the dock. **Chargers and plug order matter**: with the charger already
-  connected when the dock is plugged in or the phone boots, the dock often falls back to USB2
-  (it does the same on a laptop). If you only get 480 Mbit/s, plug the dock in without its
-  charger and connect the charger afterwards, or try another charger.
+- A USB-C PD charger for the dock. With the charger already connected when the dock is plugged
+  in or the phone starts, the PINE64 dock comes up as USB2 only (it does the same on a laptop);
+  `p3s-usb3-recover` resets the dock's hub about 10 s later and it continues at USB3 (see Known
+  problems). With another dock, plugging the dock in first and the charger second may help.
 - An SSH key pair on the PC (`ssh-keygen -t ed25519`).
 
 ### Rules this guide follows
@@ -391,6 +391,7 @@ sudo p3s-charge-limit status
 | `p3s_poweroff` module | Makes power-off stay off (see Known problems for why it is needed) | `/etc/modprobe.d/p3s-poweroff.conf` |
 | `p3s-status-screen` | Status page on the display, screen off after 5 min, button handling | `/etc/default/p3s-status-screen` |
 | `p3s-usbc-recover` | At boot: brings the dock and full charging back after a charger-triggered start (see Known problems) | |
+| `p3s-usb3-recover` | When the dock appears at USB2 only: resets its hub so it comes back at USB3 (see Known problems) | `/etc/default/p3s-usb3-recover` |
 | `p3s-modem` + module `p3s_cpif` | The phone's own modem; installed, not enabled (see "Mobile modem") | `/etc/default/p3s-modem` |
 | `p3s-uwb` | UWB firmware load and ranging (see "UWB ranging") | |
 | `p3s-soak [minutes]` | Load test: all cores plus disk writes, logs temperatures | |
@@ -503,10 +504,17 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   the charger limits; tested three times by powering off on the dock.
 - **Screen.** Something switches the display's refresh trigger off about 17 s into boot. The
   status screen service switches it back on. Without that service the screen looks frozen.
-- **Chargers and USB3.** See "What you need". When the phone boots (or the dock is plugged
-  in) with the dock's charger already connected, the dock often comes up as USB2 only, about
-  300 Mbit/s over the wire. The same dock does that on a PC. To get USB3 back: unplug the
-  dock's charger, plug the dock into the phone, then reconnect the charger.
+- **Chargers and USB3.** When the dock's charger powers the dock before the phone is its host
+  (dock plugged in with the charger connected, or a charger-triggered start), the PINE64 dock
+  offers only its USB2 hub: about 300 Mbit/s over the wire. The same dock does that on a PC.
+  Nothing on the USB-C side brings USB3 back while the charger keeps the hub powered (tried:
+  re-attach, power and data role swaps, DisplayPort alt mode, a USB2 bus reset). A reset of the
+  hub chip does: `p3s-usb3-recover`, started by udev when the dock's hub appears, waits 10 s
+  and, if the hub is still at 480 Mbit/s, sends it the vendor reset request that fwupd uses
+  for Genesys hubs. The dock drops off for about 5 s and comes back at 5000 Mbit/s
+  (3 of 3 tests; 961 / 903 Mbit/s measured afterwards). Once, in manual testing, the phone's USB
+  host controller stopped ("Host System Error") while the dock re-enumerated; the script then
+  restarts the controller and resets the hub again. Logs: `journalctl -u p3s-usb3-recover`.
 - **Thunderbolt docks.** A Dell WD22TB4 keeps its USB hub hidden until the host enters
   DisplayPort alt mode. Patch `0001` does that automatically; it was not retested end to end.
 - **Storage runs one gear below stock** (HS-Gear 3; the stock kernel uses Gear 4). The port

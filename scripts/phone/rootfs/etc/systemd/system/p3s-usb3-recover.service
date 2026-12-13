@@ -1,0 +1,7 @@
+[Unit]
+Description=Bring the USB-C dock back to SuperSpeed after a USB2-only start
+After=p3s-usbc-recover.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/p3s-usb3-recover

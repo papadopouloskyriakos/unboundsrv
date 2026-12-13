@@ -1,0 +1,8 @@
+# p3s-usb3-recover: reset a Genesys USB3 hub that came up at USB2 only.
+# USB2 halves (vendor:product) to watch; the udev rule must list the same devices.
+HUBS="05e3:0610"
+# Seconds to wait after the hub appears before checking (SuperSpeed may still be training).
+SETTLE=10
+# Resets per run, and at most this many in any 30 minutes.
+RETRIES=3
+MAX_PER_30MIN=6
