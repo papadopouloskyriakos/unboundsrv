@@ -529,11 +529,11 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   only goes higher with a current monitor this port does not have.
 - **Soak test, 30 minutes at full load (all cores plus disk writes):**
 
-  | | Without cooling | Heatsink + fan, run 1: lying screen-down on a desk, battery charging | Run 2: standing on its edge, battery at rest | Run 3: same as run 2, a few hours later |
-  |---|---|---|---|---|
-  | Chip temperature, average / peak | 89 C / 92 C | 83 C / 88 C, still rising | 78 C / 79 C, flat | 83 C / 98 C, still rising |
-  | CPU clock average, little / mid / big | 1.07 / 1.10 / 0.85 GHz | 1.15 / 1.59 / 1.09 GHz | 1.44 / 1.44 / 1.34 GHz | 1.06 / 1.59 / 1.05 GHz |
-  | Idle temperature | 46-54 C | 39-42 C | 38-41 C | 42 C |
+  | | Without cooling | Heatsink + fan, run 1: lying screen-down on a desk, battery charging | Run 2: standing on its edge, battery at rest | Run 3: same as run 2, a few hours later | Run 4: final place, in a small closed network rack |
+  |---|---|---|---|---|---|
+  | Chip temperature, average / peak | 89 C / 92 C | 83 C / 88 C, still rising | 78 C / 79 C, flat | 83 C / 98 C, still rising | 86 C / 87 C, flat |
+  | CPU clock average, little / mid / big | 1.07 / 1.10 / 0.85 GHz | 1.15 / 1.59 / 1.09 GHz | 1.44 / 1.44 / 1.34 GHz | 1.06 / 1.59 / 1.05 GHz | 1.21 / 1.06 / 1.02 GHz |
+  | Idle temperature | 46-54 C | 39-42 C | 38-41 C | 42 C | 55-59 C |
 
   Throttling starts at 70 C in all runs, so the cooler shows up mostly as higher clocks under
   load. Lying screen-down on a desk traps the heat on the front; standing on the edge without
@@ -545,6 +545,11 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   98 C. **So under sustained full load this kernel can let the chip reach the high 90s;** the
   thermal watchdog (warning at 95 C, power-off after 90 s at 102 C) and the kernel's 110 C
   cut-off are the safety net.
+
+  Run 4 is the phone's final place: a small closed rack shared with servers, switches and
+  firewalls, fan running. The warmer air costs about a fifth of the total clock against run 2
+  and adds 15-20 C at idle; the temperature stayed flat at 86-87 C for the whole run, with
+  8 C left to the watchdog's warning.
 
   Raising the throttle point from 70 C makes it worse: at 85 C the chip reached 96 C within
   six minutes, at 80 C 97 C within three minutes (both tests stopped there), and at 75 C it
