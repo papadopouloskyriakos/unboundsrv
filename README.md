@@ -46,7 +46,8 @@ instead of buying new hardware.
 | Server | key-only SSH, automatic security updates, Docker, WireGuard, compressed swap |
 | Screen and buttons | status page; buttons for pages, shutdown and reboot |
 
-Not working under Linux: cameras, GPU acceleration, audio (so no calls), video output, suspend.
+Not working under Linux: cameras, GPU acceleration, audio (so no calls), video output, suspend,
+virtual machines (the bootloader keeps the hypervisor level, so no KVM; containers work).
 
 ## Contents
 

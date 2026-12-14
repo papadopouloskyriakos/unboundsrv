@@ -28,7 +28,7 @@ Read the whole guide once before starting.
 
 - **Android and all data on the phone.** Unlocking the bootloader wipes it.
 - **Warranty and Knox.** The Knox bit trips for good; Samsung Pay, Secure Folder and similar never work again, even back on stock.
-- **Phone functions under Linux:** no calls (no audio), mobile data untested, no cameras, no GPU acceleration, no video output, no suspend.
+- **Phone functions under Linux:** no calls (no audio), mobile data untested, no cameras, no GPU acceleration, no video output, no suspend, no virtual machines (see section 9).
 
 ### What can go wrong
 
@@ -527,6 +527,11 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   about 46-54 C and the phone feels warm; that is expected, not a fault.
 - **The maximum CPU frequencies are capped** at 2.08 GHz (big and mid cores); the vendor kernel
   only goes higher with a current monitor this port does not have.
+- **No virtual machines.** The bootloader starts the kernel at EL1 (boot log: "CPU: All CPU(s)
+  started at EL1") and keeps the hypervisor level, EL2, for itself; the device tree reserves
+  memory for its `el2_code`. KVM cannot work, whatever the kernel configuration, so no Proxmox
+  VMs or similar; Proxmox VE's arm64 port also expects UEFI and ACPI, which this phone does not
+  have. Containers (Docker) work.
 - **Soak test, 30 minutes at full load (all cores plus disk writes):**
 
   | | Without cooling | Heatsink + fan, run 1: lying screen-down on a desk, battery charging | Run 2: standing on its edge, battery at rest | Run 3: same as run 2, a few hours later | Run 4: final place, in a small closed network rack |
