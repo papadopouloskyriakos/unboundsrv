@@ -571,7 +571,7 @@ To switch the phone off and keep it off, unplug it first, then hold the power ke
   of the back, held by two reusable strap ties, and a Noctua NF-A8 5V fan on the fins, powered
   from the dock. It reaches up to the camera bump. Under load the screen is hottest at the
   height of the camera bump, so the chip sits up there, above the heatsink; the flat back
-  glass beside the bump is not covered yet; a second, smaller heatsink for it is on the way.
+  glass beside the bump is not covered yet; a second, smaller heatsink for it is here but not fitted yet.
   A 24-hour run is not done yet.
 
   | Test setup | From above | Status page during a soak |
